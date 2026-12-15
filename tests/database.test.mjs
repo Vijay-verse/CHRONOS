@@ -6,10 +6,38 @@ test("PostgreSQL policies, revisions, isolation, restore, reports and deletion",
   const db = new PGlite();
   try {
     await db.exec(
-      `create role authenticated;create role anon;create schema auth;create schema storage;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('app.uid',true),'')::uuid$$;grant usage on schema auth,storage to authenticated,anon;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid default gen_random_uuid() primary key,bucket_id text,name text);alter table storage.objects enable row level security;grant select,insert,delete on storage.objects to authenticated;`,
+      `create role authenticated;create role anon;create role service_role bypassrls;create schema auth;create schema storage;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('app.uid',true),'')::uuid$$;grant usage on schema auth,storage to authenticated,anon;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid default gen_random_uuid() primary key,bucket_id text,name text,metadata jsonb);alter table storage.objects enable row level security;grant select,insert,delete on storage.objects to authenticated;`,
     );
-    for (const f of (await readdir("supabase/migrations")).sort())
-      await db.exec(await readFile("supabase/migrations/" + f, "utf8"));
+    for (const folder of ["supabase/legacy", "supabase/migrations"]) {
+      for (const f of (await readdir(folder)).sort())
+        await db.exec(await readFile(folder + "/" + f, "utf8"));
+    }
+    await t.test(
+      "server-only account isolation and stale-write protection",
+      async () => {
+        await db.exec(
+          await readFile(
+            "supabase/tests/chronos_account_isolation.sql",
+            "utf8",
+          ),
+        );
+        await db.exec("set role anon");
+        await assert.rejects(
+          db.query("select public.chronos_read_account('abc')"),
+          /permission denied/,
+        );
+        await db.exec("set role authenticated");
+        await assert.rejects(
+          db.query("select * from public.chronos_entries"),
+          /permission denied/,
+        );
+        await assert.rejects(
+          db.query("select * from public.chronos_accounts"),
+          /permission denied/,
+        );
+        await db.exec("reset role");
+      },
+    );
     const a = crypto.randomUUID(),
       b = crypto.randomUUID(),
       e = crypto.randomUUID(),

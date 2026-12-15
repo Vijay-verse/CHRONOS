@@ -1,4 +1,4 @@
-const nameOfCache="chronos-shell-offline-4";
+const nameOfCache="chronos-shell-offline-5";
 const assets=/^\/(?:_next\/static\/|aura\/|album\/|icon(?:-\d+\.png|\.svg)|manifest\.webmanifest|roots\.webp|devanagari\.woff2)/;
 async function rememberShell(response,cache) {
   if(!response.ok||!response.headers.get("Content-Type")?.includes("text/html"))return;

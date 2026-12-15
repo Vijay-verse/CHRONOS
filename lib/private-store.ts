@@ -3,12 +3,13 @@ import {
   put,
   del,
   list,
-  head,
-  BlobNotFoundError,
-  BlobPreconditionFailedError,
-} from "@vercel/blob";
+  readAccount,
+  writeAccount,
+  deleteAccount,
+  StoreConflict,
+} from "./supabase-store";
+import { snapshot, hydrate } from "./snapshot";
 import { DatabaseSync } from "node:sqlite";
-import { gzipSync, gunzipSync } from "node:zlib";
 import {
   createHash,
   randomBytes,
@@ -31,15 +32,7 @@ const cookieOptions = {
 };
 const random = () => randomBytes(32).toString("base64url");
 const hash = (v: string) => createHash("sha256").update(v).digest("hex");
-const path = (key: string) => "chronos/v1/accounts/" + key + ".sqlite.gz";
 const filePrefix = (owner: string) => "chronos/v1/files/" + owner + "/";
-const privateRead = { access: "private" as const, useCache: false };
-const privateWrite = {
-  access: "private" as const,
-  addRandomSuffix: false,
-  contentType: "application/octet-stream",
-  cacheControlMaxAge: 60,
-};
 const username = z
   .string()
   .trim()
@@ -78,58 +71,29 @@ function derive(pass: string, salt: string) {
     ),
   );
 }
-async function openDatabase(key: string, writing = false) {
-  // Obtain the storage API version before reading uncached bytes. A racing writer
-  // invalidates this version, so the following commit cannot replace its changes.
-  let version: string | undefined;
-  if (writing) {
-    try {
-      version = (await head(path(key))).etag;
-    } catch (err) {
-      if (err instanceof BlobNotFoundError) return null;
-      throw err;
-    }
-    if (!version)
-      throw new RequestError(
-        "Unable to confirm the database version. Retry shortly.",
-        503,
-      );
-  }
-  const file = await get(path(key), privateRead);
-  if (!file?.stream) return null;
-  const raw = gunzipSync(
-    Buffer.from(await new Response(file.stream).arrayBuffer()),
-    { maxOutputLength: 48 * 1024 * 1024 },
-  );
+async function openDatabase(key: string) {
+  const saved = await readAccount(key);
+  if (!saved) return null;
   const db = new DatabaseSync(":memory:");
   try {
-    db.deserialize(raw);
-    db.exec("pragma foreign_keys=on;pragma secure_delete=on");
-    return { db, etag: version ?? file.blob.etag };
+    initialize(db);
+    hydrate(db, saved);
+    return { db, etag: saved.revision };
   } catch (error) {
     db.close();
     throw error;
   }
 }
 async function commit(db: DatabaseSync, key: string, etag?: string) {
-  const bytes = db.serialize();
-  if (bytes.byteLength > 48 * 1024 * 1024)
+  if (db.serialize().byteLength > 48 * 1024 * 1024)
     throw new RequestError(
       "The account database has reached its storage limit. Export a backup before reducing its size.",
       413,
     );
   try {
-    return await put(path(key), gzipSync(bytes), {
-      ...privateWrite,
-      ...(etag
-        ? { ifMatch: etag, allowOverwrite: true }
-        : { allowOverwrite: false }),
-    });
+    return { etag: await writeAccount(key, snapshot(db), etag) };
   } catch (err) {
-    if (
-      err instanceof BlobPreconditionFailedError ||
-      (err instanceof Error && err.message.includes("already exists"))
-    )
+    if (err instanceof StoreConflict)
       throw new RequestError(
         "Another change was saved. Reload and retry.",
         409,
@@ -151,7 +115,7 @@ export async function authenticate(action: string, p: Record<string, unknown>) {
     pass = password.parse(p.password),
     key = hash(name);
   rateLimit("identity:" + key, 8);
-  const saved = await openDatabase(key, true);
+  const saved = await openDatabase(key);
   if (!saved && action !== "signup") {
     await derive(pass, random());
     throw invalid();
@@ -234,11 +198,7 @@ export async function accountAction(
     throw expired();
   }
   const [, key, token] = match;
-  const saved = await openDatabase(
-    key,
-    mutations.has(action) ||
-      ["logout", "deleteAccount", "upload", "deleteFile"].includes(action),
-  );
+  const saved = await openDatabase(key);
   if (!saved) {
     if (action === "session" || action === "logout") {
       await clearSession();
@@ -294,7 +254,7 @@ export async function accountAction(
         await del(files.blobs.map((b) => b.url));
         if (!files.hasMore) break;
       }
-      await del(path(key), { ifMatch: closing.etag });
+      await deleteAccount(key, closing.etag);
       await clearSession();
       return true;
     }
@@ -324,7 +284,7 @@ export async function accountAction(
       if (Number(usage.total) + bytes.length > 100 * 1024 * 1024)
         throw new RequestError("The 100 MiB vault allowance is full.", 413);
       const id = randomUUID();
-      const result = await put(filePrefix(owner) + id, bytes, privateWrite);
+      const result = await put(filePrefix(owner) + id, bytes);
       try {
         db.prepare("insert into vault_files values(?,?,?,?,?)").run(
           id,
@@ -346,7 +306,7 @@ export async function accountAction(
         throw new RequestError("File unavailable.", 404);
       const location = filePrefix(owner) + id;
       if (action === "download") {
-        const obj = await get(location, privateRead);
+        const obj = await get(location);
         if (!obj?.stream) throw new RequestError("File unavailable.", 404);
         return new Response(obj.stream, {
           headers: {

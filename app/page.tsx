@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useEffectEvent, useState, useRef } from "react";
 import { type Entity, clean, today } from "@/lib/model";
+import { withPending } from "@/lib/offline";
 import { call, setAccount, signOut, type Account } from "@/lib/account";
 import {
   examples,
@@ -184,16 +185,16 @@ const shortcuts: Record<string, Kind> = {
   Motivation: "Quote",
   Quotes: "Quote",
 };
-async function getAll(archived: boolean) {
+async function getAll(archived: boolean, owner: string) {
   const items: Entity[] = [];
   for (;;) {
-    const rows = await call<Entity[]>("search", {
+    const rows = await call<Entity[]>("searchPage", {
       filter: { archived },
       offset: items.length,
       limit: 120,
     });
     items.push(...rows);
-    if (rows.length < 120) return items;
+    if (rows.length < 120) return withPending(items, owner);
   }
 }
 function Sidebar({
@@ -416,7 +417,7 @@ export default function Studio() {
     let active = true;
     wait(true);
     load([]);
-    getAll(archive)
+    getAll(archive, user.id)
       .then((rows) => {
         if (active) {
           load(rows);
@@ -436,9 +437,11 @@ export default function Studio() {
       )
         refresh((x) => x + 1);
     };
+    window.addEventListener("chronos-synced", reload);
     document.addEventListener("visibilitychange", reload);
     return () => {
       active = false;
+      window.removeEventListener("chronos-synced", reload);
       document.removeEventListener("visibilitychange", reload);
     };
   }, [user, archive, tick]);

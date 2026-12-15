@@ -108,3 +108,30 @@ test("Hosted schema survives a round trip with full text, due dates and consent 
     copy.close();
   }
 });
+
+test("only an exact offline replay can acknowledge a lost save response", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    initialize(db);
+    const draft = {
+      ...blank(),
+      title: "Disconnected",
+      details: { Project: "Notes", Day: "Sunday" },
+    };
+    const saved = ledger(db, "save", { record: draft });
+    const retry = ledger(db, "save", { record: draft, retry: true });
+    assert.deepEqual(retry, saved);
+    assert.equal(ledger(db, "history", { id: draft.id }).length, 0);
+    assert.throws(
+      () =>
+        ledger(db, "save", {
+          record: { ...draft, title: "Different" },
+          retry: true,
+        }),
+      /changed/,
+    );
+    assert.throws(() => ledger(db, "save", { record: draft }), /changed/);
+  } finally {
+    db.close();
+  }
+});

@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { domains, relations, defaults, type Entity, type Prefs } from "./model";
 
@@ -97,10 +98,28 @@ function find(db: DatabaseSync, key: string): Entity | undefined {
   const r = db.prepare("select body from entities where id=?").get(key);
   return r ? JSON.parse(String(r.body)) : undefined;
 }
-function save(db: DatabaseSync, value: unknown, restore = false) {
+function save(
+  db: DatabaseSync,
+  value: unknown,
+  restore = false,
+  retry = false,
+) {
   const input = record.parse(value);
   const old = find(db, input.id);
   if (restore && old) return;
+  // A connection can drop after the server commits but before the browser
+  // receives the acknowledgement. Only accept an exact replay of that edit.
+  if (
+    retry &&
+    old &&
+    old.revision === input.revision + 1 &&
+    isDeepStrictEqual(record.parse(old), {
+      ...input,
+      revision: old.revision,
+      original: old.original,
+    })
+  )
+    return old;
   if (!restore && input.revision !== (old?.revision || 0))
     throw new RequestError(
       "This record has changed. Reopen it before editing.",
@@ -247,7 +266,7 @@ export function ledger(
     case "search":
       return search(db, p);
     case "save":
-      return save(db, p.record);
+      return save(db, p.record, false, p.retry === true);
     case "remove": {
       const result = db
         .prepare("delete from entities where id=? and revision=?")

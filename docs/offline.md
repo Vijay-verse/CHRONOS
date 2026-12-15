@@ -1,13 +1,21 @@
-# Saving text offline
+# Saving offline
 
-Open Chronos and sign in while connected. Let the page load completely before disconnecting. You can then save text entries from the main workspace. A notice shows how many changes are on this device. If you reload the same tab while disconnected, it can show pending entries for up to 12 hours after you were signed in. There is no offline sign-in.
+Sign in while connected and let Chronos finish loading once. In the main workspace you can then create and edit notes, journal entries, memories, favorites, goals, dates and quotes. Attach photos, music or a video as usual. A notice shows how many changes are still on your device.
 
-Keep the page open or return to Chronos after reconnecting. The queue checks the signed-in account and sends changes to the usual server endpoint. It removes each item only after the server acknowledges that record. Repeated edits keep the original version number. On a conflict, download the pending edits or choose **Save as new copies** to avoid overwriting the other version. A download is a plain JSON file. Store it somewhere private.
+Keep Chronos open or return to it after reconnecting. It checks the account, uploads pending attachments, then saves the entries to Supabase. A successful save clears that edit from the queue. You can also select **Sync now**. An expired session requires signing back in to the original account.
 
-The browser holds queued entries in IndexedDB, encrypted using a non-exportable device key. This doesn't protect against someone with access to the same browser profile. Signing out hides pending edits from the next account. Use the original account on the same device to resume. Clearing site data, browser eviction or ending a private session can remove edits that haven't reached the server.
+The same tab can reload while offline for up to 12 hours after a verified sign-in. You can see pending entries, including pending attachments. Previously synced entries may require a connection after a reload. Signing in, permanent deletion, changing account settings or appearance, the classic workspace and Vault operations require a connection.
 
-The offline queue covers text entries such as notes, journal entries, goals and quotes. Media uploads, account changes, downloads, deletions and the classic interface still require a connection. The service worker caches the public app shell and static files. It does not cache private API responses.
+## Keeping your work safe
+
+The browser encrypts the offline queue in IndexedDB using a non-exportable device key. Someone with access to the same browser profile may still be able to read it. Signing out hides pending edits from the next account. Return to the original account in the same browser to resume. Clearing site data, browser storage eviction or ending a private session can remove unsynced changes.
+
+If a different device edited the same entry, choose **Save as new copies** to preserve both versions. **Download pending edits** exports plaintext JSON or a ZIP containing the edits and any attachments still queued. Keep downloads private. Leave enough free storage on the device for queued files. The app cannot sync while the browser is closed.
 
 ## Tests
 
-Use Node 24. Run `npm test` for the queue's merge and revision rules. To run the integration checks, build the app, install `fake-indexeddb@6.2.4` and `@sparticuz/chromium@141.0.0` as temporary test dependencies and run `node --test tests/offline-idb.mjs` and `node tests/offline-browser.mjs`. Set `CHROMIUM_PATH` to use an installed Chromium browser. The browser test uses a simulated account and a server on port 3106.
+Use Node 24 and run `npm ci` and `npm run build`. Set CHROMIUM_PATH to a Chromium executable.
+
+- `node --test tests/offline-idb.mjs` checks encryption, account isolation and conflicts.
+- `node tests/offline-browser.mjs` exercises a simulated account on port 3106.
+- `CHRONOS_TEST_WRITES=1 node tests/offline-supabase.mjs` uses a temporary account and a local production build on port 3107 backed by the configured Supabase project. It reloads offline, reconnects, checks the resulting row and downloads both attachments before deleting the account.

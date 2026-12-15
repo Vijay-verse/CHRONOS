@@ -1,0 +1,3 @@
+# chronos-store authenticates the private server token before any operation.
+[functions.chronos-store]
+verify_jwt = false

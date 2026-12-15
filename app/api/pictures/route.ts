@@ -1,4 +1,4 @@
-import { get, put, list, del } from "@vercel/blob";
+import { get, put, list, del } from "@/lib/supabase-store";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import sharp from "sharp";
@@ -20,7 +20,7 @@ function key(req:Request){return z.uuid().parse(new URL(req.url).searchParams.ge
 export async function GET(req:Request){
  try{
  const {prefix}=await owner(req);
- const data=await get(prefix+key(req),{access:"private",useCache:false});
+ const data=await get(prefix+key(req));
  if(!data?.stream)return problem("Photo unavailable.",404);
  return new Response(data.stream,{headers:{...headers,"Content-Type":"image/jpeg","Content-Disposition":"inline; filename=photo.jpg"}});
  }catch(e){return e instanceof z.ZodError?problem("Unknown photo.",404):fail(e)}
@@ -37,7 +37,7 @@ export async function POST(req:Request){
  const entries=await list({prefix,limit:500});
  if(entries.hasMore||entries.blobs.length>=500||entries.blobs.reduce((n,x)=>n+x.size,normalized.length)>150*1024*1024)return problem("Your photo collection is full. Download and remove photos to make space.",413);
  const photo=randomUUID();
- await put(prefix+photo,normalized,{access:"private",contentType:"image/jpeg",addRandomSuffix:false,allowOverwrite:false});
+ await put(prefix+photo,normalized);
  return Response.json({id:photo},{headers});
  }catch(e){return fail(e)}
 }

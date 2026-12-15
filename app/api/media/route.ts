@@ -1,4 +1,4 @@
-import { get, put, list, del } from "@vercel/blob";
+import { get, put, list, del } from "@/lib/supabase-store";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { accountAction, rateLimit } from "@/lib/private-store";
@@ -11,13 +11,6 @@ const headers = {
   "Cross-Origin-Resource-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
 };
-const read = { access: "private", useCache: false } as const;
-const write = {
-  access: "private",
-  addRandomSuffix: false,
-  allowOverwrite: false,
-  contentType: "application/octet-stream",
-} as const;
 const types = [
   "audio/mpeg",
   "audio/mp3",
@@ -76,7 +69,7 @@ async function auth(req: Request) {
   };
 }
 async function info(path: string) {
-  const meta = await get(path + "meta", read);
+  const meta = await get(path + "meta");
   if (!meta?.stream) throw new RequestError("Media not found.", 404);
   return schema.parse(await new Response(meta.stream).json());
 }
@@ -113,14 +106,14 @@ export async function POST(req: Request) {
           "Your 256 MB media storage is full. Remove an old clip to make room.",
           413,
         );
-      await put(path + "meta", JSON.stringify({ size, type }), write);
+      await put(path + "meta", JSON.stringify({ size, type }));
     } else {
       const meta = await info(path);
       if (meta.type !== type || meta.size !== size)
         throw new RequestError("Invalid media segment.");
     }
     try {
-      await put(path + part, data, write);
+      await put(path + part, data);
     } catch (e) {
       if (part === 0) await del(path + "meta");
       throw e;
@@ -159,7 +152,7 @@ export async function GET(req: Request) {
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {
         const offset = n * partSize;
-        const chunk = await get(path + n, read);
+        const chunk = await get(path + n);
         if (!chunk?.stream) throw new Error("File incomplete.");
         const data = new Uint8Array(
           await new Response(chunk.stream).arrayBuffer(),

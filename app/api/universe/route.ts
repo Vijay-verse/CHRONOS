@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   )
     return json({ error: "Use the configured account provider." }, 404);
-  if (!process.env.BLOB_READ_WRITE_TOKEN)
+  if (!process.env.CHRONOS_SUPABASE_URL || !process.env.CHRONOS_GATEWAY_KEY)
     return json({ error: "Private storage is unavailable." }, 503);
   if (
     req.headers.get("origin") !== new URL(req.url).origin ||

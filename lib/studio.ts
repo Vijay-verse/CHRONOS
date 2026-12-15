@@ -1,4 +1,5 @@
 import { type Entity, blank, today } from "./model";
+import { localPreview } from "./offline";
 import { accountHeaders } from "./account";
 export const pages = [
   "Dashboard",
@@ -126,10 +127,11 @@ export const progress = (e: Entity) =>
 export const ids = (e: Entity) =>
   (e.details.Pictures || "")
     .split(",")
-    .filter((id) => /^[0-9a-f-]{36}$/.test(id));
+    .filter((id) => /^(?:pending-)?[0-9a-f-]{36}$/.test(id));
 export const photo = (id: string) =>
-  "/api/pictures?id=" + encodeURIComponent(id);
-export const media = (id: string) => "/api/media?id=" + encodeURIComponent(id);
+  localPreview(id) || "/api/pictures?id=" + encodeURIComponent(id);
+export const media = (id: string) =>
+  localPreview(id) || "/api/media?id=" + encodeURIComponent(id);
 export const shots = (e: Entity) =>
   e.id.startsWith("sample") && e.details.Example
     ? e.details.Example.split(",").map((x) => "/album/" + x + ".webp")
@@ -227,6 +229,7 @@ export async function sendPhoto(blob: Blob) {
   return obj.id as string;
 }
 export async function removeFile(url: string) {
+  if (url.startsWith("blob:")) return true;
   const res = await fetch(url, { method: "DELETE", headers: uploadHeaders() });
   return res.ok;
 }

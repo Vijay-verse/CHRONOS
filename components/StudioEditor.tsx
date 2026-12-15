@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { type Entity, clean } from "@/lib/model";
 import { call } from "@/lib/account";
+import { getStatus, type Attachment } from "@/lib/offline";
 import {
   kind,
   kinds,
@@ -160,6 +161,13 @@ export function StudioEditor({ entry, close, done }: Props) {
       return fail("Attach a photo to this entry.");
     if (!removed && r.source && !safe(r.source))
       return fail("Enter a complete link starting with https:// or http://.");
+    const attachments: Attachment[] = [];
+    const offline = !navigator.onLine || getStatus().offline;
+    const stage = (blob: Blob) => {
+      const id = "pending-" + crypto.randomUUID();
+      attachments.push({ id, blob });
+      return id;
+    };
     const files: string[] = [],
       saved: string[] = [];
     let audio = "",
@@ -175,12 +183,17 @@ export function StudioEditor({ entry, close, done }: Props) {
             saved.push(p.id);
             continue;
           }
+          if (offline) {
+            saved.push(stage(p.blob!));
+            continue;
+          }
           status("Uploading image " + (saved.length + 1) + "…");
           const id = await sendPhoto(p.blob!);
           saved.push(id);
           files.push(photo(id));
         }
-        if (clip) {
+        if (clip && offline) audio = stage(clip);
+        else if (clip) {
           audio = await sendClip(clip, status);
           files.push(media(audio));
         } else if (hasClip) audio = d.Media;
@@ -233,12 +246,17 @@ export function StudioEditor({ entry, close, done }: Props) {
         });
         result = await call<Entity>("save", {
           record: { ...record, revision: r.revision },
+          attachments,
         });
       }
     } catch (e) {
       await Promise.allSettled(files.map(removeFile));
       fail((e as Error).message);
       status("");
+      return;
+    }
+    if (!removed && (offline || getStatus().offline || attachments.length)) {
+      done("Saved on this device. Sync will resume automatically.", result);
       return;
     }
     const detached = ids(entry)
