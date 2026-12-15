@@ -1,0 +1,46 @@
+{
+  "name": "chronos-universe",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/images.mjs && next dev",
+    "build": "node scripts/images.mjs && next build --webpack",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint app components lib",
+    "test": "node --import ./tests/resolve.mjs --test tests/*.test.mjs",
+    "setup": "npm install"
+  },
+  "dependencies": {
+    "@fontsource/cormorant-garamond": "^5.2.0",
+    "@fontsource/dm-sans": "^5.2.0",
+    "@supabase/supabase-js": "2.120.0",
+    "@vercel/blob": "^2.9.0",
+    "lucide-react": "1.90.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7",
+    "@fontsource/caveat": "^5.2.0",
+    "@fontsource/fraunces": "^5.2.0",
+    "sharp": "^0.34.5",
+    "fflate": "^0.8.2"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.5.1",
+    "playwright-core": "^1.66.0",
+    "prettier": "^3.10.2",
+    "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "@vercel/cli-config": {
+      "zod": "$zod"
+    }
+  }
+}

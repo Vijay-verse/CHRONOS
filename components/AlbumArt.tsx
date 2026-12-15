@@ -1,0 +1,4 @@
+export function Mark(){return <svg className="mark" viewBox="0 0 64 64" aria-hidden><g transform="rotate(-38 32 32)" stroke="currentColor" fill="none" strokeWidth="1.85"><circle cx="32" cy="32" r="23"/><ellipse cx="32" cy="32" rx="31" ry="11"/><circle cx="57" cy="25" r="3.5" fill="currentColor"/></g><path d="M32 13Q34 30 49 32Q34 34 32 51Q30 34 15 32Q30 30 32 13Z" fill="currentColor"/></svg>}
+export function Vinyl({sky=false,cover}:{sky?:boolean;cover?:string}){
+ return <div className="vinyl" aria-hidden><div className="disk"><i/></div><div className={"sleeve"+(sky?" sunset":"")} style={cover?{backgroundImage:"url("+cover+")"}:undefined}>{!sky&&<><span>stereo</span><b><svg width="20" height="20" viewBox="0 0 20 20">{[0,30,60,90,120,150].map(a=><path d="M10 1V19" stroke="currentColor" strokeWidth="2" transform={"rotate("+a+" 10 10)"} key={a}/>)}</svg></b></>}</div></div>
+}
