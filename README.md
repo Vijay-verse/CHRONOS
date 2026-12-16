@@ -8,7 +8,7 @@ Chronos is a private journal, notebook, memory album and collection of favorite 
 
 - **Dashboard** shows the collection. Press / or Ctrl/Command + K to search. Use the sidebar for Journal, Notes, Favorite things, Goals, Quotes, Timeline, Calendar, Insights and Archive.
 - Choose **Add** to save an entry. You can attach up to eight resized pictures and one audio or video file. Save a streaming link to play music from another service.
-- Use the appearance controls to choose themes, typography, a cover and a layout. Sign in to keep your preferences across devices.
+- Use **Customize** to choose themes, typography, contrast, panel finish, a cover and a global layout. The **Tabs** panel lets you give Dashboard, Journal, Notes, Favorite things, Goals, Quotes, Timeline, Calendar, Insights and Archive their own title, description, accent, layout, spacing, column count, media visibility and metadata visibility. Sign in to keep your preferences across devices.
 - You can save entries with attachments while disconnected. [Read about offline saves and recovery](docs/offline.md).
 - The [classic workspace](https://chronos-personal-universe.vercel.app/classic) includes account management, exports and the passphrase-encrypted Vault. Keep independent backups of original media. Photos are resized to a maximum long edge of 1,800 pixels. Exports may contain sensitive plaintext.
 

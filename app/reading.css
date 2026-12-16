@@ -50,6 +50,20 @@
   );
   color: #fffaff;
 }
+.studio.tab-focus .philosophy {
+  max-width: 960px;
+  margin-inline: auto;
+}
+.studio.tab-no-media .philosophy .panorama,
+.studio.tab-no-media .philosophy .path-art,
+.studio.tab-no-media .philosophy .scene-gallery {
+  display: none;
+}
+.studio.tab-no-meta .philosophy .folio-attribution,
+.studio.tab-no-meta .philosophy .folio-footnote,
+.studio.tab-no-meta .philosophy .index-line small {
+  display: none;
+}
 .folio:before,
 .folio:after,
 .panorama {

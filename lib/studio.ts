@@ -14,6 +14,16 @@ export const pages = [
   "Archive",
 ] as const;
 export type Page = (typeof pages)[number];
+export type TabLook = {
+  accent: string;
+  layout: "Grid" | "List" | "Focus";
+  density: "Compact" | "Relaxed" | "Spacious";
+  columns: number;
+  showMedia: boolean;
+  showMeta: boolean;
+  title: string;
+  subtitle: string;
+};
 export const kinds = [
   "Note",
   "Journal",
@@ -59,8 +69,44 @@ export const defaultLook = {
   tools: true,
   preview: true,
   landing: "Dashboard" as Page,
+  contrast: 100,
+  surface: "Glass" as "Glass" | "Solid" | "Minimal",
+  tabs: {} as Record<Page, TabLook>,
 };
 export type Look = typeof defaultLook;
+const tabDefault = (page: Page): TabLook => ({
+  accent: "",
+  layout: page === "Timeline" ? "List" : "Grid",
+  density: "Relaxed",
+  columns: page === "Quotes" ? 1 : 3,
+  showMedia: true,
+  showMeta: true,
+  title: page,
+  subtitle: "",
+});
+defaultLook.tabs = Object.fromEntries(
+  pages.map((page) => [page, tabDefault(page)]),
+) as Record<Page, TabLook>;
+export function normalizeLook(value: unknown): Look {
+  const source =
+    value && typeof value === "object" ? (value as Partial<Look>) : {};
+  const tabs = Object.fromEntries(
+    pages.map((page) => [
+      page,
+      { ...tabDefault(page), ...(source.tabs?.[page] || {}) },
+    ]),
+  ) as Record<Page, TabLook>;
+  return {
+    ...defaultLook,
+    ...source,
+    contrast: typeof source.contrast === "number" ? source.contrast : 100,
+    surface:
+      source.surface === "Solid" || source.surface === "Minimal"
+        ? source.surface
+        : "Glass",
+    tabs,
+  };
+}
 export const covers: Record<string, string> = {
   Void: "/album/eclipse.webp",
   Mist: "/album/timeline.webp",

@@ -17,6 +17,8 @@ import {
   pages,
   covers,
   photo,
+  normalizeLook,
+  type TabLook,
   searchMatch,
   motivated,
   format,
@@ -313,7 +315,7 @@ export default function Studio() {
     pending = useRef<Entity | null>(null),
     init = useRef(true),
     savePreview = useRef<Look | null>(null);
-  const config = preview || look,
+  const config = normalizeLook(preview || look),
     guest = !user,
     home = page === "Dashboard",
     timeline = page === "Timeline",
@@ -323,7 +325,11 @@ export default function Studio() {
     insight = page === "Insights";
   const queuedHeart = useRef<Line | null>(null);
   const [selected, selectLine] = useState(1);
-  const isList = config.layout === "List" || timeline;
+  const tabConfig = config.tabs[page] || config.tabs.Dashboard;
+  const isList = tabConfig.layout === "List" || timeline;
+  const isFocus = tabConfig.layout === "Focus";
+  const pageTitle = tabConfig.title.trim() || headings[page];
+  const pageSubtitle = tabConfig.subtitle.trim() || sub[page];
   function go(p: Page, f = "All") {
     view(p);
     choose(f);
@@ -453,8 +459,10 @@ export default function Studio() {
         if (!active) return;
         const wanted = savePreview.current;
         savePreview.current = null;
-        const v = wanted ||
-          p.appearance || { ...defaultLook, palette: p.palette || "eclipse" };
+        const v = normalizeLook(
+          wanted ||
+            p.appearance || { ...defaultLook, palette: p.palette || "eclipse" },
+        );
         style(v);
         if (init.current && !pageFromHash() && !pending.current)
           view(v.landing);
@@ -661,6 +669,20 @@ export default function Studio() {
         tell("Couldn’t sync this change. " + e.message),
       );
   }
+  function persistTab(p: Partial<TabLook>) {
+    const next = normalizeLook({
+      ...look,
+      tabs: {
+        ...look.tabs,
+        [page]: { ...tabConfig, ...p },
+      },
+    });
+    style(next);
+    if (user)
+      call("appearance", { settings: next }).catch((e) =>
+        tell("Couldn’t sync this tab. " + e.message),
+      );
+  }
   const nav = {
     current: page,
     go,
@@ -669,7 +691,8 @@ export default function Studio() {
     user,
     tools: config.tools,
   };
-  const accent = config.accent || palettes[config.palette][2],
+  const accent =
+      tabConfig.accent || config.accent || palettes[config.palette][2],
     rgb = [1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16));
   const light = ["paper", "forest", "lilac"].includes(config.palette);
   const vars = {
@@ -681,14 +704,15 @@ export default function Studio() {
     "--heading": fonts[config.heading],
     "--corner": config.corners + "px",
     "--scale": config.size / 100,
-    "--columns": config.columns,
+    "--columns": tabConfig.columns,
     "--gap":
-      config.density === "Compact"
+      tabConfig.density === "Compact"
         ? "12px"
-        : config.density === "Spacious"
+        : tabConfig.density === "Spacious"
           ? "28px"
           : "20px",
     "--dim": config.intensity / 100,
+    "--contrast": config.contrast / 100,
     "--focus": config.focus + "%",
     "--offset": (config.focus - 50) * 0.5 + "%",
   } as React.CSSProperties;
@@ -776,7 +800,11 @@ export default function Studio() {
         light ? "daylight" : "",
         !config.preview ? "no-text" : "",
         config.heading.toLowerCase(),
-        config.density.toLowerCase(),
+        tabConfig.density.toLowerCase(),
+        "surface-" + config.surface.toLowerCase(),
+        "tab-" + tabConfig.layout.toLowerCase(),
+        !tabConfig.showMedia ? "tab-no-media" : "",
+        !tabConfig.showMeta ? "tab-no-meta" : "",
       ].join(" ")}
       style={vars}
     >
@@ -807,7 +835,7 @@ export default function Studio() {
             >
               <Menu size={22} />
             </button>
-            <span>{page === "Quotes" ? "Quotes & motivation" : page}</span>
+            <span>{page === "Quotes" ? "Quotes & motivation" : pageTitle}</span>
           </div>
           {motivation && finder}
           <div className="bar-right">
@@ -886,9 +914,9 @@ export default function Studio() {
                   <em>{words.at(-1)}</em>
                 </h1>
               ) : (
-                <h1>Timeline</h1>
+                <h1>{pageTitle}</h1>
               )}
-              <p className="intro">{home ? config.subtitle : sub.Timeline}</p>
+              <p className="intro">{home ? config.subtitle : pageSubtitle}</p>
               {finder}
               {sample}
             </section>
@@ -908,8 +936,8 @@ export default function Studio() {
           ) : (
             <section className="page-head">
               <div>
-                <h1>{headings[page]}</h1>
-                <p>{sub[page]}</p>
+                <h1>{pageTitle}</h1>
+                <p>{pageSubtitle}</p>
                 {sample}
               </div>
               {!insight && !calendar && finder}
@@ -992,8 +1020,8 @@ export default function Studio() {
                   {home && (
                     <h2>{query ? "Search results" : "My collection"}</h2>
                   )}
-                  {motivation && <h2>My board</h2>}
-                  {timeline && <h2>By date</h2>}
+                  {motivation && <h2>{pageTitle}</h2>}
+                  {timeline && <h2>{pageTitle}</h2>}
                   {!home && !motivation && !timeline && (
                     <h2>
                       {filtered.length}{" "}
@@ -1022,8 +1050,10 @@ export default function Studio() {
                           <button
                             key={x}
                             aria-label={x + " view"}
-                            aria-pressed={config.layout === x}
-                            onClick={() => persist({ layout: x })}
+                            aria-pressed={tabConfig.layout === x}
+                            onClick={() =>
+                              persistTab({ layout: x as "Grid" | "List" })
+                            }
                           >
                             {i ? <Rows3 size={17} /> : <LayoutGrid size={17} />}
                           </button>

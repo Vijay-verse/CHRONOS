@@ -3,6 +3,22 @@ import { z } from "zod";
 import { ledger as original, mutations as oldWrites } from "./album-ledger";
 export { initialize, readPrefs, RequestError } from "./album-ledger";
 export const mutations = new Set([...oldWrites, "appearance"]);
+const tabSettings = z
+  .record(
+    z.string(),
+    z.object({
+      accent: z.union([z.literal(""), z.string().regex(/^#[a-fA-F0-9]{6}$/)]),
+      layout: z.enum(["Grid", "List", "Focus"]),
+      density: z.enum(["Compact", "Relaxed", "Spacious"]),
+      columns: z.int().min(1).max(4),
+      showMedia: z.boolean(),
+      showMeta: z.boolean(),
+      title: z.string().max(40),
+      subtitle: z.string().max(110),
+    }),
+  )
+  .optional()
+  .default({});
 const settings = z.object({
   palette: z.enum([
     "eclipse",
@@ -26,6 +42,8 @@ const settings = z.object({
   photo: z.union([z.literal(""), z.uuid()]),
   intensity: z.int().min(10).max(100),
   focus: z.int().min(0).max(100),
+  contrast: z.int().min(80).max(120).optional().default(100),
+  surface: z.enum(["Glass", "Solid", "Minimal"]).optional().default("Glass"),
   title: z.string().max(40),
   subtitle: z.string().max(110),
   stars: z.boolean(),
@@ -46,6 +64,7 @@ const settings = z.object({
     "Insights",
     "Archive",
   ]),
+  tabs: tabSettings,
 });
 export function ledger(
   db: DatabaseSync,

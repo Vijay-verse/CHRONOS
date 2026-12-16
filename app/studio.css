@@ -6,6 +6,7 @@
   --link: color-mix(in srgb, var(--accent) 74%, var(--ink));
   --panel: color-mix(in srgb, var(--surface) 57%, var(--base));
   --type: calc(15px * var(--scale));
+  --tint-strength: calc(14% * var(--contrast));
   font-size: var(--type);
   line-height: 1.5;
   overflow: clip;
@@ -53,6 +54,31 @@
 .studio.still * {
   transition: none !important;
   animation: none !important;
+}
+.studio.surface-solid {
+  --panel: var(--surface);
+}
+.studio.surface-minimal {
+  --panel: transparent;
+  --line: color-mix(in srgb, var(--ink) 15%, transparent);
+}
+.studio.tab-focus .tiles {
+  grid-template-columns: minmax(0, min(760px, 100%));
+  justify-content: center;
+}
+.studio.tab-focus .tile-hit {
+  min-height: clamp(300px, 28vw, 430px);
+}
+.studio.tab-no-media .tile-pic,
+.studio.tab-no-media .disc-art,
+.studio.tab-no-media .media-play,
+.studio.tab-no-media .tile-hit:before {
+  display: none;
+}
+.studio.tab-no-meta .tile-base,
+.studio.tab-no-meta .excerpt,
+.studio.tab-no-meta .byline {
+  display: none;
 }
 .studio :focus-visible {
   outline-offset: 1px;
@@ -642,8 +668,8 @@
   height: 100%;
   background: linear-gradient(
     140deg,
-    color-mix(in srgb, var(--tint) 14%, var(--surface)),
-    color-mix(in srgb, var(--tint) 4%, var(--panel))
+    color-mix(in srgb, var(--tint) var(--tint-strength), var(--surface)),
+    color-mix(in srgb, var(--tint) calc(4% * var(--contrast)), var(--panel))
   );
   transition:
     transform 0.25s,
@@ -1047,6 +1073,29 @@
   font-size: 13px;
   font-weight: 600;
   margin: 1px 0 -5px;
+}
+.custom-help {
+  color: var(--sub);
+  font-size: 0.9em;
+  margin: -7px 0 0;
+}
+.tab-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.tab-choices button {
+  border: 1px solid var(--line);
+  border-radius: min(10px, var(--corner));
+  color: var(--sub);
+  padding: 9px 10px;
+  text-align: left;
+  font-size: 12px;
+}
+.tab-choices button[aria-pressed="true"] {
+  color: var(--on);
+  background: var(--accent);
+  border-color: transparent;
 }
 .studio .segments button {
   flex: 1;

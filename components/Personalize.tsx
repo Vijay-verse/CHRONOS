@@ -4,6 +4,7 @@ import Modal from "./Modal";
 import { call } from "@/lib/account";
 import {
   type Look,
+  type TabLook,
   palettes,
   pages,
   fonts,
@@ -30,6 +31,7 @@ export default function Personalize({
 }: Props) {
   const [v, set] = useState(settings),
     [panel, show] = useState("Style"),
+    [tab, selectTab] = useState<(typeof pages)[number]>("Dashboard"),
     [busy, wait] = useState(false),
     [error, fail] = useState("");
   const blob = useRef<Blob | null>(null),
@@ -46,7 +48,7 @@ export default function Personalize({
     preview(next);
   }
   function range(
-    key: "size" | "corners" | "columns" | "intensity" | "focus",
+    key: "size" | "corners" | "columns" | "intensity" | "focus" | "contrast",
     label: string,
     min: number,
     max: number,
@@ -68,7 +70,7 @@ export default function Personalize({
     );
   }
   function pick(
-    key: "heading" | "density" | "layout" | "sort" | "landing",
+    key: "heading" | "density" | "layout" | "sort" | "landing" | "surface",
     label: string,
     choices: readonly string[],
   ) {
@@ -84,6 +86,59 @@ export default function Personalize({
           ))}
         </select>
       </label>
+    );
+  }
+  function tabValue(): TabLook {
+    return v.tabs[tab] || v.tabs.Dashboard;
+  }
+  function tabChange(patch: Partial<TabLook>) {
+    change({ tabs: { ...v.tabs, [tab]: { ...tabValue(), ...patch } } });
+  }
+  function tabPick(
+    key: "layout" | "density",
+    label: string,
+    choices: readonly string[],
+  ) {
+    return (
+      <label>
+        {label}
+        <select
+          value={tabValue()[key]}
+          onChange={(e) => tabChange({ [key]: e.target.value })}
+        >
+          {choices.map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  function tabRange(key: "columns", label: string, min: number, max: number) {
+    return (
+      <label>
+        {label} · {tabValue()[key]}
+        <input
+          type="range"
+          aria-label={label}
+          min={min}
+          max={max}
+          value={tabValue()[key]}
+          onChange={(e) => tabChange({ [key]: Number(e.target.value) })}
+        />
+      </label>
+    );
+  }
+  function tabToggle(key: "showMedia" | "showMeta", label: string) {
+    return (
+      <button
+        className="switchrow"
+        role="switch"
+        aria-checked={tabValue()[key]}
+        onClick={() => tabChange({ [key]: !tabValue()[key] })}
+      >
+        {label}
+        <i />
+      </button>
     );
   }
   function toggle(
@@ -149,7 +204,7 @@ export default function Personalize({
     >
       <div className="custom-body">
         <div className="segments">
-          {["Style", "Cover", "Layout"].map((p) => (
+          {["Style", "Cover", "Layout", "Tabs"].map((p) => (
             <button key={p} aria-pressed={panel === p} onClick={() => show(p)}>
               {p}
             </button>
@@ -203,6 +258,10 @@ export default function Personalize({
             <div className="split">
               {range("size", "Text size", 90, 125)}
               {range("corners", "Card corners", 0, 30, " px")}
+            </div>
+            <div className="split">
+              {range("contrast", "Contrast", 80, 120, "%")}
+              {pick("surface", "Panel finish", ["Glass", "Solid", "Minimal"])}
             </div>
             {toggle("motion", "Motion effects")}
           </>
@@ -287,7 +346,7 @@ export default function Personalize({
             </div>
             {toggle("stars", "Starry background")}
           </>
-        ) : (
+        ) : panel === "Layout" ? (
           <>
             {pick("landing", "Open Chronos on", pages)}
             <div className="split">
@@ -307,6 +366,77 @@ export default function Personalize({
             {toggle("preview", "Show text previews")}
             {toggle("collapsed", "Compact sidebar")}
             {toggle("tools", "Show Explore links")}
+          </>
+        ) : (
+          <>
+            <h3>Customize each tab</h3>
+            <p className="custom-help">
+              Give every space its own rhythm, color, and focus. These choices
+              apply only to the selected tab.
+            </p>
+            <div className="tab-choices" role="list" aria-label="Choose a tab">
+              {pages.map((page) => (
+                <button
+                  key={page}
+                  aria-pressed={tab === page}
+                  onClick={() => selectTab(page)}
+                >
+                  {page}
+                </button>
+              ))}
+            </div>
+            <label>
+              Tab title
+              <input
+                maxLength={40}
+                value={tabValue().title}
+                onChange={(e) => tabChange({ title: e.target.value })}
+              />
+            </label>
+            <label>
+              Tab description
+              <input
+                maxLength={110}
+                value={tabValue().subtitle}
+                placeholder="Optional description"
+                onChange={(e) => tabChange({ subtitle: e.target.value })}
+              />
+            </label>
+            <h3>Tab accent</h3>
+            <div className="tone">
+              {["", "#bea2ff", "#96cef9", "#78d8b2", "#ffa2a7", "#eabb7b"].map(
+                (c) => (
+                  <button
+                    aria-label={c || "Tab default accent"}
+                    key={c}
+                    aria-pressed={tabValue().accent === c}
+                    style={{ background: c || palettes[v.palette][2] }}
+                    onClick={() => tabChange({ accent: c })}
+                  >
+                    {!c && <RotateCcw color="#242038" size={12} />}
+                  </button>
+                ),
+              )}
+              <label className="custom-color" title="Custom tab color">
+                <input
+                  type="color"
+                  aria-label="Custom tab accent color"
+                  value={tabValue().accent || palettes[v.palette][2]}
+                  onChange={(e) => tabChange({ accent: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="split">
+              {tabPick("layout", "Tab layout", ["Grid", "List", "Focus"])}
+              {tabPick("density", "Tab spacing", [
+                "Compact",
+                "Relaxed",
+                "Spacious",
+              ])}
+            </div>
+            {tabRange("columns", "Tab columns", 1, 4)}
+            {tabToggle("showMedia", "Show images and media")}
+            {tabToggle("showMeta", "Show dates and metadata")}
           </>
         )}
         {error && (
