@@ -327,7 +327,6 @@ export default function Studio() {
   const [selected, selectLine] = useState(1);
   const tabConfig = config.tabs[page] || config.tabs.Dashboard;
   const isList = tabConfig.layout === "List" || timeline;
-  const isFocus = tabConfig.layout === "Focus";
   const pageTitle = tabConfig.title.trim() || headings[page];
   const pageSubtitle = tabConfig.subtitle.trim() || sub[page];
   function go(p: Page, f = "All") {
