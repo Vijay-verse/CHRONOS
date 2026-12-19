@@ -24,6 +24,111 @@ export type TabLook = {
   title: string;
   subtitle: string;
 };
+export type DashboardRange = "7D" | "30D" | "90D" | "1Y";
+export type DashboardFrame = {
+  id: string;
+  caption: string;
+  source?: "upload" | "library";
+};
+export type DashboardCheckIn = {
+  date: string;
+  mood: string;
+  energy: number;
+  note: string;
+};
+export type GrowthPillarKey =
+  | "mind"
+  | "reflection"
+  | "goals"
+  | "wellbeing"
+  | "creativity"
+  | "connection";
+export const growthPillars: {
+  key: GrowthPillarKey;
+  label: string;
+  hint: string;
+  color: string;
+}[] = [
+  { key: "mind", label: "Mind", hint: "Notes & ideas", color: "#a78bfa" },
+  {
+    key: "reflection",
+    label: "Clarity",
+    hint: "Journal & quotes",
+    color: "#67e8f9",
+  },
+  {
+    key: "goals",
+    label: "Momentum",
+    hint: "Goals & steps",
+    color: "#f5c26b",
+  },
+  {
+    key: "wellbeing",
+    label: "Energy",
+    hint: "Check-ins & calm",
+    color: "#6ee7b7",
+  },
+  {
+    key: "creativity",
+    label: "Craft",
+    hint: "Photos & songs",
+    color: "#fda4af",
+  },
+  {
+    key: "connection",
+    label: "Memory",
+    hint: "Moments & dates",
+    color: "#93c5fd",
+  },
+];
+export type DashboardWidgets = {
+  stats: boolean;
+  quickCapture: boolean;
+  graph: boolean;
+  growth: boolean;
+  goals: boolean;
+  photos: boolean;
+  checkin: boolean;
+  upcoming: boolean;
+  recent: boolean;
+};
+export type DashboardLook = {
+  range: DashboardRange;
+  frameCount: 4 | 6 | 8;
+  weeklyTarget: number;
+  compact: boolean;
+  widgets: DashboardWidgets;
+  frames: DashboardFrame[];
+  pillarBoost: Record<GrowthPillarKey, number>;
+  checkins: DashboardCheckIn[];
+};
+export const defaultDashboardLook: DashboardLook = {
+  range: "30D",
+  frameCount: 6,
+  weeklyTarget: 7,
+  compact: false,
+  widgets: {
+    stats: true,
+    quickCapture: true,
+    graph: true,
+    growth: true,
+    goals: true,
+    photos: true,
+    checkin: true,
+    upcoming: true,
+    recent: true,
+  },
+  frames: [],
+  pillarBoost: {
+    mind: 0,
+    reflection: 0,
+    goals: 0,
+    wellbeing: 0,
+    creativity: 0,
+    connection: 0,
+  },
+  checkins: [],
+};
 export const kinds = [
   "Note",
   "Journal",
@@ -72,6 +177,7 @@ export const defaultLook = {
   contrast: 100,
   surface: "Glass" as "Glass" | "Solid" | "Minimal",
   tabs: {} as Record<Page, TabLook>,
+  dashboardView: defaultDashboardLook as DashboardLook,
 };
 export type Look = typeof defaultLook;
 const tabDefault = (page: Page): TabLook => ({
@@ -87,6 +193,85 @@ const tabDefault = (page: Page): TabLook => ({
 defaultLook.tabs = Object.fromEntries(
   pages.map((page) => [page, tabDefault(page)]),
 ) as Record<Page, TabLook>;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function normalizeDashboardLook(value: unknown): DashboardLook {
+  const s =
+    value && typeof value === "object"
+      ? (value as Partial<DashboardLook>)
+      : {};
+  const range: DashboardRange =
+    s.range === "7D" || s.range === "30D" || s.range === "90D" || s.range === "1Y"
+      ? s.range
+      : defaultDashboardLook.range;
+  const frameCount: 4 | 6 | 8 =
+    s.frameCount === 4 || s.frameCount === 6 || s.frameCount === 8
+      ? s.frameCount
+      : defaultDashboardLook.frameCount;
+  const weeklyTarget =
+    typeof s.weeklyTarget === "number" && Number.isFinite(s.weeklyTarget)
+      ? Math.min(50, Math.max(1, Math.round(s.weeklyTarget)))
+      : defaultDashboardLook.weeklyTarget;
+  const widgets: DashboardWidgets = {
+    ...defaultDashboardLook.widgets,
+    ...(s.widgets && typeof s.widgets === "object" ? s.widgets : {}),
+  };
+  const frames: DashboardFrame[] = Array.isArray(s.frames)
+    ? s.frames
+        .slice(0, 8)
+        .filter(
+          (f): f is DashboardFrame =>
+            !!f &&
+            typeof f === "object" &&
+            typeof f.id === "string" &&
+            (f.id === "" || uuidPattern.test(f.id)),
+        )
+        .map((f) => ({
+          id: f.id,
+          caption: typeof f.caption === "string" ? f.caption.slice(0, 80) : "",
+          ...(f.source === "library" || f.source === "upload"
+            ? { source: f.source }
+            : {}),
+        }))
+    : [];
+  const boostRaw =
+    s.pillarBoost && typeof s.pillarBoost === "object" ? s.pillarBoost : {};
+  const pillarBoost = { ...defaultDashboardLook.pillarBoost };
+  for (const p of growthPillars) {
+    const val = (boostRaw as Record<string, unknown>)[p.key];
+    if (typeof val === "number" && Number.isFinite(val))
+      pillarBoost[p.key] = Math.min(100, Math.max(0, Math.round(val)));
+  }
+  const checkins: DashboardCheckIn[] = Array.isArray(s.checkins)
+    ? s.checkins
+        .filter(
+          (c): c is DashboardCheckIn =>
+            !!c &&
+            typeof c === "object" &&
+            typeof c.date === "string" &&
+            /^\d{4}-\d{2}-\d{2}$/.test(c.date),
+        )
+        .slice(0, 90)
+        .map((c) => ({
+          date: c.date,
+          mood: typeof c.mood === "string" ? c.mood.slice(0, 24) : "Calm",
+          energy:
+            typeof c.energy === "number" && Number.isFinite(c.energy)
+              ? Math.min(5, Math.max(1, Math.round(c.energy)))
+              : 3,
+          note: typeof c.note === "string" ? c.note.slice(0, 180) : "",
+        }))
+    : [];
+  return {
+    range,
+    frameCount,
+    weeklyTarget,
+    compact: !!s.compact,
+    widgets,
+    frames,
+    pillarBoost,
+    checkins,
+  };
+}
 export function normalizeLook(value: unknown): Look {
   const source =
     value && typeof value === "object" ? (value as Partial<Look>) : {};
@@ -105,6 +290,7 @@ export function normalizeLook(value: unknown): Look {
         ? source.surface
         : "Glass",
     tabs,
+    dashboardView: normalizeDashboardLook(source.dashboardView),
   };
 }
 export const covers: Record<string, string> = {

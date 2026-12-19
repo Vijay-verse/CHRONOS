@@ -19,6 +19,52 @@ const tabSettings = z
   )
   .optional()
   .default({});
+const dashboardSettings = z
+  .object({
+    range: z.enum(["7D", "30D", "90D", "1Y"]),
+    frameCount: z.union([z.literal(4), z.literal(6), z.literal(8)]),
+    weeklyTarget: z.int().min(1).max(50),
+    compact: z.boolean(),
+    widgets: z.object({
+      stats: z.boolean(),
+      quickCapture: z.boolean(),
+      graph: z.boolean(),
+      growth: z.boolean(),
+      goals: z.boolean(),
+      photos: z.boolean(),
+      checkin: z.boolean(),
+      upcoming: z.boolean(),
+      recent: z.boolean(),
+    }),
+    frames: z
+      .array(
+        z.object({
+          id: z.union([z.literal(""), z.uuid()]),
+          caption: z.string().max(80),
+          source: z.enum(["upload", "library"]).optional(),
+        }),
+      )
+      .max(8),
+    pillarBoost: z.object({
+      mind: z.int().min(0).max(100),
+      reflection: z.int().min(0).max(100),
+      goals: z.int().min(0).max(100),
+      wellbeing: z.int().min(0).max(100),
+      creativity: z.int().min(0).max(100),
+      connection: z.int().min(0).max(100),
+    }),
+    checkins: z
+      .array(
+        z.object({
+          date: z.iso.date(),
+          mood: z.string().max(24),
+          energy: z.int().min(1).max(5),
+          note: z.string().max(180),
+        }),
+      )
+      .max(90),
+  })
+  .optional();
 const settings = z.object({
   palette: z.enum([
     "eclipse",
@@ -65,6 +111,7 @@ const settings = z.object({
     "Archive",
   ]),
   tabs: tabSettings,
+  dashboardView: dashboardSettings,
 });
 export function ledger(
   db: DatabaseSync,

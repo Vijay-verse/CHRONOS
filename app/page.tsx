@@ -18,6 +18,7 @@ import {
   covers,
   photo,
   normalizeLook,
+  type DashboardLook,
   type TabLook,
   searchMatch,
   motivated,
@@ -66,6 +67,7 @@ import { Mark } from "@/components/AlbumArt";
 import { Tile, Reader, CalendarView } from "@/components/StudioCards";
 import { StudioEditor } from "@/components/StudioEditor";
 import Personalize from "@/components/Personalize";
+import StudioDashboard from "@/components/StudioDashboard";
 import "@fontsource/dm-sans/latin-700.css";
 import "@fontsource/fraunces/latin-500.css";
 import "@fontsource/fraunces/latin-500-italic.css";
@@ -73,6 +75,7 @@ import "@fontsource/caveat/latin-500.css";
 import "./album.css";
 import "./universe.css";
 import "./studio.css";
+import "./dashboard.css";
 import "./reading.css";
 import BookReader, { Shelf } from "@/components/BookReader";
 import {
@@ -322,7 +325,8 @@ export default function Studio() {
     archive = page === "Archive",
     motivation = page === "Quotes",
     calendar = page === "Calendar",
-    insight = page === "Insights";
+    insight = page === "Insights",
+    dashboardHome = home && !query.trim();
   const queuedHeart = useRef<Line | null>(null);
   const [selected, selectLine] = useState(1);
   const tabConfig = config.tabs[page] || config.tabs.Dashboard;
@@ -682,6 +686,18 @@ export default function Studio() {
         tell("Couldn’t sync this tab. " + e.message),
       );
   }
+  function persistDashboard(p: Partial<DashboardLook>) {
+    const base = normalizeLook(look);
+    const next = normalizeLook({
+      ...base,
+      dashboardView: { ...base.dashboardView, ...p },
+    });
+    style(next);
+    if (user)
+      call("appearance", { settings: next }).catch((e) =>
+        tell("Couldn’t sync dashboard settings. " + e.message),
+      );
+  }
   const nav = {
     current: page,
     go,
@@ -1013,6 +1029,7 @@ export default function Studio() {
           )}
           {!insight &&
             !calendar &&
+            !dashboardHome &&
             !(motivation && (guest || (!scope.length && !loading))) && (
               <>
                 <div className="collection-top">
@@ -1077,6 +1094,22 @@ export default function Studio() {
             <div className="empty" role="status">
               Opening your collection…
             </div>
+          ) : dashboardHome ? (
+            <StudioDashboard
+              entries={all}
+              dashboard={config.dashboardView}
+              guest={guest}
+              loading={loading}
+              updateDashboard={persistDashboard}
+              openEntry={read}
+              updateEntry={(saved) =>
+                load((xs) => xs.map((x) => (x.id === saved.id ? saved : x)))
+              }
+              addKind={(k) => add(k)}
+              navigate={go}
+              requestAuth={() => sign("signup")}
+              notify={tell}
+            />
           ) : calendar ? (
             <CalendarView
               rows={all}
@@ -1210,7 +1243,7 @@ export default function Studio() {
               )}
             </div>
           )}
-          {!calendar && !insight && results.length > limit && (
+          {!calendar && !insight && !dashboardHome && results.length > limit && (
             <button
               className="action more-button"
               onClick={() => show((x) => x + 24)}
