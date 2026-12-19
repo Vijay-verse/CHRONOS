@@ -1,4 +1,4 @@
-const nameOfCache="chronos-shell-offline-5";
+const nameOfCache="chronos-shell-offline-6";
 const assets=/^\/(?:_next\/static\/|aura\/|album\/|icon(?:-\d+\.png|\.svg)|manifest\.webmanifest|roots\.webp|devanagari\.woff2)/;
 async function rememberShell(response,cache) {
   if(!response.ok||!response.headers.get("Content-Type")?.includes("text/html"))return;
@@ -42,4 +42,19 @@ self.addEventListener("fetch",event=>{
       return response;
     })());
   }
+});
+self.addEventListener("notificationclick",event=>{
+  event.notification.close();
+  const target=new URL(event.notification.data?.url||"/",location.origin).href;
+  event.waitUntil((async()=>{
+    const list=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+    for(const client of list){
+      if(new URL(client.url).origin===location.origin&&"focus" in client){
+        await client.focus();
+        if("navigate" in client&&client.url!==target)await client.navigate(target).catch(()=>{});
+        return;
+      }
+    }
+    if(self.clients.openWindow)await self.clients.openWindow(target);
+  })());
 });

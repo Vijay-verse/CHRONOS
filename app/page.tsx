@@ -19,6 +19,7 @@ import {
   photo,
   normalizeLook,
   type DashboardLook,
+  type NotificationPrefs,
   type TabLook,
   searchMatch,
   motivated,
@@ -60,6 +61,7 @@ import {
   Images,
   ChevronsUpDown,
   Sun,
+  Bell,
 } from "lucide-react";
 import AccountForm, { Recovery } from "@/components/AccountForm";
 import Modal from "@/components/Modal";
@@ -68,6 +70,17 @@ import { Tile, Reader, CalendarView } from "@/components/StudioCards";
 import { StudioEditor } from "@/components/StudioEditor";
 import Personalize from "@/components/Personalize";
 import StudioDashboard from "@/components/StudioDashboard";
+import NotificationsCenter from "@/components/NotificationsCenter";
+import {
+  type DueAlert,
+  deliverBrowserNotification,
+  evaluateDueAlerts,
+  loadFiredMap,
+  loadSnoozeMap,
+  localDateKey,
+  saveFiredMap,
+  saveSnoozeMap,
+} from "@/lib/notifications";
 import "@fontsource/dm-sans/latin-700.css";
 import "@fontsource/fraunces/latin-500.css";
 import "@fontsource/fraunces/latin-500-italic.css";
@@ -77,6 +90,7 @@ import "./universe.css";
 import "./studio.css";
 import "./dashboard.css";
 import "./editor.css";
+import "./notifications.css";
 import "./reading.css";
 import BookReader, { Shelf } from "@/components/BookReader";
 import {
@@ -330,6 +344,10 @@ export default function Studio() {
     dashboardHome = home && !query.trim();
   const queuedHeart = useRef<Line | null>(null);
   const [selected, selectLine] = useState(1);
+  const [dueAlerts, setDueAlerts] = useState<DueAlert[]>([]);
+  const [firedMap, setFiredMap] = useState<Record<string, string>>({});
+  const [snoozeMap, setSnoozeMap] = useState<Record<string, number>>({});
+  const pushedKeys = useRef<Set<string>>(new Set());
   const tabConfig = config.tabs[page] || config.tabs.Dashboard;
   const isList = tabConfig.layout === "List" || timeline;
   const pageTitle = tabConfig.title.trim() || headings[page];
@@ -699,6 +717,87 @@ export default function Studio() {
         tell("Couldn’t sync dashboard settings. " + e.message),
       );
   }
+  function persistNotifications(p: Partial<NotificationPrefs>) {
+    const base = normalizeLook(look);
+    const next = normalizeLook({
+      ...base,
+      notifications: { ...base.notifications, ...p },
+    });
+    style(next);
+    if (user)
+      call("appearance", { settings: next }).catch((e) =>
+        tell("Couldn’t sync notification settings. " + e.message),
+      );
+  }
+  useEffect(() => {
+    const ownerId = user?.id || "";
+    const loadTimer = setTimeout(() => {
+      setFiredMap(loadFiredMap(ownerId));
+      setSnoozeMap(loadSnoozeMap(ownerId));
+    }, 0);
+    return () => clearTimeout(loadTimer);
+  }, [user]);
+  const checkReminders = useEffectEvent(() => {
+    if (!ready) return;
+    const alerts = evaluateDueAlerts(
+      all,
+      config.notifications,
+      new Date(),
+      firedMap,
+      snoozeMap,
+    );
+    setDueAlerts(alerts);
+    if (guest || !config.notifications.enabled || !alerts.length) return;
+    const fresh = alerts.filter((a) => !pushedKeys.current.has(a.key));
+    if (!fresh.length) return;
+    for (const a of fresh) {
+      pushedKeys.current.add(a.key);
+      void deliverBrowserNotification(a, config.notifications.sound);
+    }
+    tell(fresh[0].title + " · " + fresh[0].dueLabel);
+  });
+  useEffect(() => {
+    if (!ready) return;
+    const initTimer = setTimeout(() => checkReminders(), 0);
+    const timer = setInterval(() => checkReminders(), 30000);
+    const onWake = () => {
+      if (document.visibilityState === "visible") checkReminders();
+    };
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(timer);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
+  }, [ready, items, archive, look, firedMap, snoozeMap]);
+  function dismissAlert(a: DueAlert) {
+    const ownerId = user?.id || "";
+    const token = a.repeat === "none" && a.source !== "goal" ? "once" : localDateKey(new Date());
+    const next = { ...firedMap, [a.key]: token };
+    setFiredMap(next);
+    saveFiredMap(ownerId, next);
+  }
+  function snoozeAlert(a: DueAlert) {
+    const ownerId = user?.id || "";
+    const next = { ...snoozeMap, [a.key]: Date.now() + 3600000 };
+    setSnoozeMap(next);
+    saveSnoozeMap(ownerId, next);
+    pushedKeys.current.delete(a.key);
+    tell("Snoozed for 1 hour");
+  }
+  function dismissAllAlerts() {
+    const ownerId = user?.id || "";
+    const todayToken = localDateKey(new Date());
+    const next = { ...firedMap };
+    for (const a of dueAlerts) {
+      next[a.key] = a.repeat === "none" && a.source !== "goal" ? "once" : todayToken;
+    }
+    setFiredMap(next);
+    saveFiredMap(ownerId, next);
+    tell("All alerts marked read");
+  }
   const nav = {
     current: page,
     go,
@@ -855,6 +954,23 @@ export default function Studio() {
           </div>
           {motivation && finder}
           <div className="bar-right">
+            <button
+              className={"nt-bell" + (dueAlerts.length ? " has-alerts" : "")}
+              onClick={() => dialog("notifications")}
+              aria-label={
+                dueAlerts.length
+                  ? `Reminders and notifications (${dueAlerts.length} due)`
+                  : "Reminders and notifications"
+              }
+              title="Reminders & notifications"
+            >
+              <Bell size={18} />
+              {dueAlerts.length > 0 && (
+                <span className="nt-badge">
+                  {dueAlerts.length > 9 ? "9+" : dueAlerts.length}
+                </span>
+              )}
+            </button>
             <button
               className="custom-key"
               onClick={custom}
@@ -1258,6 +1374,26 @@ export default function Studio() {
         <div className="toast" role="status">
           {toast}
         </div>
+      )}
+      {modal === "notifications" && (
+        <NotificationsCenter
+          prefs={config.notifications}
+          entries={all}
+          alerts={dueAlerts}
+          guest={guest}
+          onClose={() => dialog("")}
+          onUpdatePrefs={persistNotifications}
+          onDismiss={dismissAlert}
+          onSnooze={snoozeAlert}
+          onDismissAll={dismissAllAlerts}
+          onOpenEntry={read}
+          onNavigate={go}
+          requestAuth={() => {
+            dialog("");
+            sign("signup");
+          }}
+          notify={tell}
+        />
       )}
       {modal === "custom" && (
         <Personalize

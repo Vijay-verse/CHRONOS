@@ -151,6 +151,34 @@ export const palettes = {
   forest: ["Moss", "#e2eadd", "#316848", "#99b895"],
   lilac: ["Wisteria", "#f1ebf9", "#7944af", "#c0a1dd"],
 };
+export type ReminderRepeat = "none" | "daily" | "weekly" | "monthly";
+export type CustomReminder = {
+  id: string;
+  title: string;
+  date: string;
+  time: string;
+  repeat: ReminderRepeat;
+  enabled: boolean;
+  note: string;
+};
+export type NotificationPrefs = {
+  enabled: boolean;
+  goalDueAlerts: boolean;
+  goalLeadDays: 0 | 1 | 3 | 7;
+  dailyDigestEnabled: boolean;
+  dailyDigestTime: string;
+  sound: boolean;
+  custom: CustomReminder[];
+};
+export const defaultNotificationPrefs: NotificationPrefs = {
+  enabled: true,
+  goalDueAlerts: true,
+  goalLeadDays: 1,
+  dailyDigestEnabled: false,
+  dailyDigestTime: "09:00",
+  sound: true,
+  custom: [],
+};
 export const defaultLook = {
   palette: "eclipse" as keyof typeof palettes,
   accent: "",
@@ -178,6 +206,7 @@ export const defaultLook = {
   surface: "Glass" as "Glass" | "Solid" | "Minimal",
   tabs: {} as Record<Page, TabLook>,
   dashboardView: defaultDashboardLook as DashboardLook,
+  notifications: defaultNotificationPrefs as NotificationPrefs,
 };
 export type Look = typeof defaultLook;
 const tabDefault = (page: Page): TabLook => ({
@@ -272,6 +301,65 @@ export function normalizeDashboardLook(value: unknown): DashboardLook {
     checkins,
   };
 }
+export function normalizeNotificationPrefs(value: unknown): NotificationPrefs {
+  const s =
+    value && typeof value === "object"
+      ? (value as Partial<NotificationPrefs>)
+      : {};
+  const goalLeadDays: 0 | 1 | 3 | 7 =
+    s.goalLeadDays === 0 ||
+    s.goalLeadDays === 1 ||
+    s.goalLeadDays === 3 ||
+    s.goalLeadDays === 7
+      ? s.goalLeadDays
+      : defaultNotificationPrefs.goalLeadDays;
+  const dailyDigestTime =
+    typeof s.dailyDigestTime === "string" &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(s.dailyDigestTime)
+      ? s.dailyDigestTime
+      : defaultNotificationPrefs.dailyDigestTime;
+  const custom: CustomReminder[] = Array.isArray(s.custom)
+    ? s.custom
+        .slice(0, 40)
+        .filter(
+          (r): r is CustomReminder =>
+            !!r &&
+            typeof r === "object" &&
+            typeof r.id === "string" &&
+            r.id.length > 0 &&
+            r.id.length <= 64 &&
+            typeof r.title === "string" &&
+            r.title.trim().length > 0 &&
+            typeof r.date === "string" &&
+            /^\d{4}-\d{2}-\d{2}$/.test(r.date) &&
+            typeof r.time === "string" &&
+            /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time),
+        )
+        .map((r) => ({
+          id: r.id,
+          title: r.title.trim().slice(0, 120),
+          date: r.date,
+          time: r.time,
+          repeat:
+            r.repeat === "daily" ||
+            r.repeat === "weekly" ||
+            r.repeat === "monthly"
+              ? r.repeat
+              : "none",
+          enabled: r.enabled !== false,
+          note: typeof r.note === "string" ? r.note.slice(0, 200) : "",
+        }))
+    : [];
+  return {
+    enabled: s.enabled !== false,
+    goalDueAlerts: s.goalDueAlerts !== false,
+    goalLeadDays,
+    dailyDigestEnabled: !!s.dailyDigestEnabled,
+    dailyDigestTime,
+    sound: s.sound !== false,
+    custom,
+  };
+}
 export function normalizeLook(value: unknown): Look {
   const source =
     value && typeof value === "object" ? (value as Partial<Look>) : {};
@@ -291,6 +379,7 @@ export function normalizeLook(value: unknown): Look {
         : "Glass",
     tabs,
     dashboardView: normalizeDashboardLook(source.dashboardView),
+    notifications: normalizeNotificationPrefs(source.notifications),
   };
 }
 export const covers: Record<string, string> = {

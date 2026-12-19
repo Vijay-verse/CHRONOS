@@ -12,6 +12,7 @@ import {
   Plus,
   Video,
   Quote,
+  Bell,
 } from "lucide-react";
 import { type Entity, clean } from "@/lib/model";
 import { call } from "@/lib/account";
@@ -646,6 +647,50 @@ export function StudioEditor({ entry, close, done }: Props) {
               onChange={(e) => setTags(e.target.value)}
               placeholder="Tags, separated by commas"
             />
+            <div className="nt-editor-box">
+              <div className="nt-editor-head">
+                <span>
+                  <Bell size={13} /> Reminder notification (optional)
+                </span>
+                {d.Reminder && (
+                  <button
+                    type="button"
+                    className="nt-text-btn"
+                    onClick={() =>
+                      set((x) => ({
+                        ...x,
+                        details: {
+                          ...x.details,
+                          Reminder: "",
+                          ReminderRepeat: "",
+                        },
+                      }))
+                    }
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <div className="nt-editor-row">
+                <input
+                  type="datetime-local"
+                  aria-label="Reminder date and time"
+                  value={d.Reminder || ""}
+                  onChange={(e) => detail("Reminder", e.target.value)}
+                />
+                <select
+                  aria-label="Reminder repeat"
+                  value={d.ReminderRepeat || "none"}
+                  disabled={!d.Reminder}
+                  onChange={(e) => detail("ReminderRepeat", e.target.value)}
+                >
+                  <option value="none">Once</option>
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
+                </select>
+              </div>
+            </div>
             <div className="tone">
               <span>Card color</span>
               {Object.entries(papers).map(([key, color]) => (

@@ -65,6 +65,30 @@ const dashboardSettings = z
       .max(90),
   })
   .optional();
+const timeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const notificationSettings = z
+  .object({
+    enabled: z.boolean(),
+    goalDueAlerts: z.boolean(),
+    goalLeadDays: z.union([z.literal(0), z.literal(1), z.literal(3), z.literal(7)]),
+    dailyDigestEnabled: z.boolean(),
+    dailyDigestTime: timeOfDay,
+    sound: z.boolean(),
+    custom: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(64),
+          title: z.string().trim().min(1).max(120),
+          date: z.iso.date(),
+          time: timeOfDay,
+          repeat: z.enum(["none", "daily", "weekly", "monthly"]),
+          enabled: z.boolean(),
+          note: z.string().max(200),
+        }),
+      )
+      .max(40),
+  })
+  .optional();
 const settings = z.object({
   palette: z.enum([
     "eclipse",
@@ -112,6 +136,7 @@ const settings = z.object({
   ]),
   tabs: tabSettings,
   dashboardView: dashboardSettings,
+  notifications: notificationSettings,
 });
 export function ledger(
   db: DatabaseSync,
