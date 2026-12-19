@@ -32,7 +32,10 @@ import {
   progress,
   type Kind,
 } from "@/lib/studio";
+import { extractLinks, stripRichText } from "@/lib/rich-text";
 import Modal from "./Modal";
+import RichEditor from "./RichEditor";
+import LinkPreview from "./LinkPreview";
 type Item = { url: string; id?: string; blob?: Blob; name?: string };
 type Props = {
   entry: Entity;
@@ -151,7 +154,7 @@ export function StudioEditor({ entry, close, done }: Props) {
     const removed = action === "delete";
     const title =
       r.title.trim() ||
-      r.content.trim().split("\n")[0].slice(0, 100) ||
+      stripRichText(r.content).trim().split("\n")[0].slice(0, 100) ||
       pictures[0]?.name ||
       clip?.name ||
       r.source.trim();
@@ -382,9 +385,9 @@ export function StudioEditor({ entry, close, done }: Props) {
               value={r.title}
               onChange={(e) => edit({ title: e.target.value })}
             />
-            <textarea
-              aria-label={isQ ? "Quote" : "Content"}
-              rows={isJ ? 6 : 3}
+            <RichEditor
+              ariaLabel={isQ ? "Quote" : "Content"}
+              rows={isJ ? 7 : 5}
               value={r.content}
               maxLength={64000}
               placeholder={
@@ -394,10 +397,22 @@ export function StudioEditor({ entry, close, done }: Props) {
                     ? "What do you want to remember about today?"
                     : isGoal
                       ? "Why it matters, or how you’ll get there…"
-                      : "Write something…"
+                      : "Write something… paste any link to preview it"
               }
-              onChange={(e) => edit({ content: e.target.value })}
+              onChange={(next) => edit({ content: next })}
             />
+            {(() => {
+              const inlineUrls = extractLinks(r.content, 3).filter(
+                (u) => u !== r.source.trim(),
+              );
+              return inlineUrls.length > 0 ? (
+                <div className="lp-stack" aria-label="Inline link previews">
+                  {inlineUrls.slice(0, 2).map((u) => (
+                    <LinkPreview key={u} url={u} compact />
+                  ))}
+                </div>
+              ) : null;
+            })()}
             {isQ && (
               <input
                 aria-label="Author"
@@ -613,10 +628,17 @@ export function StudioEditor({ entry, close, done }: Props) {
               aria-label="Link"
               type="url"
               maxLength={2000}
-              placeholder="YouTube, Spotify or another link"
+              placeholder="Paste any YouTube, Spotify, Vimeo, photo, video or webpage link"
               value={r.source}
               onChange={(e) => edit({ source: e.target.value })}
             />
+            {r.source.trim() && safe(r.source.trim()) && (
+              <LinkPreview
+                url={r.source.trim()}
+                compact
+                onClear={() => edit({ source: "" })}
+              />
+            )}
             <input
               aria-label="Tags"
               maxLength={1000}

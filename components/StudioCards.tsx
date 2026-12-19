@@ -31,7 +31,10 @@ import {
   when,
   format,
 } from "@/lib/studio";
+import { extractLinks, stripRichText } from "@/lib/rich-text";
 import Modal from "./Modal";
+import RichText from "./RichText";
+import LinkPreview from "./LinkPreview";
 import { papers } from "./StudioEditor";
 export const symbols = {
   Note: StickyNote,
@@ -125,7 +128,7 @@ export function Tile({ entry: e, open, favorite, disabled }: Props) {
           </span>
         )}
         <span className="tile-copy">
-          <strong>{isQ && e.content ? "“" + text + "”" : text}</strong>
+          <strong>{isQ && e.content ? "“" + stripRichText(text) + "”" : text}</strong>
           {!goal && !isQ && !video && !music && (!src || d.Location) && (
             <span className="excerpt">
               {src && d.Location ? (
@@ -133,7 +136,7 @@ export function Tile({ entry: e, open, favorite, disabled }: Props) {
                   <MapPin size={13} /> {d.Location}
                 </>
               ) : (
-                e.content
+                stripRichText(e.content)
               )}
             </span>
           )}
@@ -182,57 +185,6 @@ export function Tile({ entry: e, open, favorite, disabled }: Props) {
         <Heart size={17} fill={loved(e) ? "currentColor" : "none"} />
       </button>
     </article>
-  );
-}
-function Embed({ link }: { link: string }) {
-  const [load, go] = useState(false);
-  if (!safe(link)) return null;
-  const u = new URL(link),
-    host = u.hostname.replace(/^(www\.|m\.)/, ""),
-    id =
-      host === "youtu.be"
-        ? u.pathname.slice(1)
-        : ["youtube.com", "youtube-nocookie.com"].includes(host)
-          ? u.searchParams.get("v") ||
-            u.pathname.match(/^\/(?:shorts|embed)\/([\w-]+)/)?.[1]
-          : "";
-  const spotify =
-    host === "open.spotify.com"
-      ? u.pathname.match(/^\/(track|album|playlist|episode)\/[A-Za-z0-9]+/)?.[0]
-      : null;
-  const src =
-    id && /^[\w-]{11}$/.test(id)
-      ? "https://www.youtube-nocookie.com/embed/" + id
-      : spotify
-        ? "https://open.spotify.com/embed" + spotify
-        : "";
-  return (
-    <>
-      {src &&
-        (load ? (
-          <iframe
-            src={src}
-            title={spotify ? "Spotify player" : "YouTube player"}
-            allow="encrypted-media; fullscreen; picture-in-picture"
-            referrerPolicy="strict-origin-when-cross-origin"
-            height={spotify ? 152 : 305}
-          />
-        ) : (
-          <button className="action" onClick={() => go(true)}>
-            <Play size={15} />
-            Load {spotify ? "Spotify" : "YouTube"} player
-          </button>
-        ))}
-      <a
-        className="low"
-        href={u.href}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        {u.hostname}
-        <ArrowUpRight size={16} />
-      </a>
-    </>
   );
 }
 export function Reader({
@@ -301,14 +253,16 @@ export function Reader({
         {k === "Quote" && e.content ? (
           <>
             {d.Verse && <div className="devanagari">{d.Verse}</div>}
-            <blockquote>“{e.content}”</blockquote>
+            <blockquote>“{stripRichText(e.content)}”</blockquote>
             {d.Author && <p>{d.Author}</p>}
             {!e.content.startsWith(e.title) && <strong>{e.title}</strong>}
           </>
         ) : (
           <>
             <h2>{e.title}</h2>
-            {e.content && e.content !== e.title && <p>{e.content}</p>}
+            {e.content && e.content !== e.title && (
+              <RichText content={e.content} />
+            )}
           </>
         )}
         {k === "Goal" && (
@@ -348,7 +302,19 @@ export function Reader({
             </a>
           </>
         )}
-        <Embed link={e.source} />
+        {e.source && safe(e.source) && <LinkPreview url={e.source} />}
+        {(() => {
+          const inlineUrls = extractLinks(e.content, 3).filter(
+            (u) => u !== e.source.trim(),
+          );
+          return inlineUrls.length > 0 ? (
+            <div className="lp-stack" aria-label="Link previews">
+              {inlineUrls.slice(0, 2).map((u) => (
+                <LinkPreview key={u} url={u} compact />
+              ))}
+            </div>
+          ) : null;
+        })()}
         {!!e.tags.length && (
           <small>{e.tags.map((tag) => "#" + tag).join("  ")}</small>
         )}

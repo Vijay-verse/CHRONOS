@@ -76,6 +76,7 @@ import "./album.css";
 import "./universe.css";
 import "./studio.css";
 import "./dashboard.css";
+import "./editor.css";
 import "./reading.css";
 import BookReader, { Shelf } from "@/components/BookReader";
 import {
