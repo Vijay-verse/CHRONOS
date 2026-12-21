@@ -1356,9 +1356,44 @@
   color: var(--ink);
   background: var(--tag);
 }
-.studio .hero.cover.universe {
-  padding-top: clamp(28px, 3vw, 52px);
-  padding-bottom: clamp(22px, 2.2vw, 34px);
+.studio:has(.cd-root) .hero.cover.universe {
+  min-height: clamp(440px, 62dvh, 640px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  text-align: left;
+  padding-top: clamp(56px, 7vh, 104px);
+  padding-bottom: clamp(48px, 6vh, 88px);
+}
+.studio:has(.cd-root) .mantra {
+  margin: clamp(16px, 2.5vh, 28px) 0 clamp(48px, 7vh, 84px);
+  padding: 20px 24px;
+}
+.studio:has(.cd-root) .cd-root {
+  margin-top: clamp(32px, 5vh, 64px);
+  gap: 24px;
+}
+.studio:has(.cd-root) .cd-topbar {
+  padding-top: 8px;
+}
+.studio:has(.cd-root) .cd-root .cd-bento {
+  gap: 22px;
+}
+@media (max-width: 760px) {
+  .studio:has(.cd-root) .hero.cover.universe {
+    min-height: clamp(270px, 42dvh, 380px);
+    padding-top: 40px;
+    padding-bottom: 34px;
+  }
+  .studio:has(.cd-root) .mantra {
+    margin: 14px 0 36px;
+    padding: 15px 16px;
+  }
+  .studio:has(.cd-root) .cd-root {
+    margin-top: 24px;
+    gap: 18px;
+  }
 }
 
 /* Arrange & Options toolbar polish */
