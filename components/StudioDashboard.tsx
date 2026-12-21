@@ -2,19 +2,26 @@
 import { useMemo, useRef, useState } from "react";
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   ArrowUpRight,
+  BarChart3,
   BookOpen,
   CalendarDays,
   Camera,
   Check,
   CheckCircle2,
   Circle,
+  EyeOff,
   Flame,
+  GripVertical,
   Heart,
   ImagePlus,
   LayoutGrid,
   Minus,
+  Move,
   Music2,
+  PieChart,
   Plus,
   Quote,
   RotateCcw,
@@ -30,16 +37,19 @@ import {
 import { type Entity, clean, today } from "@/lib/model";
 import { call } from "@/lib/account";
 import {
+  type DashboardBoardId,
+  type DashboardBoardSize,
   type DashboardCheckIn,
   type DashboardFrame,
   type DashboardLook,
   type DashboardRange,
-  type DashboardWidgets,
   type GrowthPillarKey,
   type Kind,
   type Page,
   compress,
+  dashboardBoardIds,
   defaultDashboardLook,
+  defaultDashboardSizes,
   growthPillars,
   ids,
   kind,
@@ -49,7 +59,6 @@ import {
   removeFile,
   sendPhoto,
   shots,
-  when,
 } from "@/lib/studio";
 import Modal from "./Modal";
 
@@ -96,17 +105,28 @@ const QUICK_KINDS: { kind: Kind; label: string; icon: typeof BookOpen }[] = [
   { kind: "Date", label: "Date", icon: CalendarDays },
 ];
 
-const WIDGET_LABELS: { key: keyof DashboardWidgets; label: string; hint: string }[] = [
-  { key: "stats", label: "Telemetry strip", hint: "Entries, streak, goals & momentum" },
+const WIDGET_LABELS: { key: DashboardBoardId; label: string; hint: string }[] = [
+  { key: "stats", label: "Telemetry strip", hint: "Entries, streak, goals & sparklines" },
   { key: "quickCapture", label: "Quick capture bar", hint: "One-click add buttons" },
-  { key: "graph", label: "Usage graph", hint: "Activity curve, heatmap & breakdown" },
+  { key: "graph", label: "Usage graph", hint: "Curve, bars, 12-week heatmap" },
   { key: "growth", label: "Personal growth", hint: "6-pillar radar & weekly target" },
   { key: "goals", label: "Goals center", hint: "Live progress & step toggles" },
-  { key: "photos", label: "Small photo frames", hint: "Personal vision & moment slots" },
   { key: "checkin", label: "Daily check-in", hint: "Mood, energy & daily note" },
-  { key: "upcoming", label: "Coming up", hint: "Dates & upcoming deadlines" },
+  { key: "distribution", label: "Category mix", hint: "Interactive donut chart" },
+  { key: "cadence", label: "Weekly rhythm", hint: "Day-of-week bars & energy trend" },
+  { key: "photos", label: "Small photo frames", hint: "Personal vision & moment slots" },
   { key: "recent", label: "Recent highlights", hint: "Latest entries strip" },
+  { key: "upcoming", label: "Coming up", hint: "Dates & upcoming deadlines" },
 ];
+
+const SIZE_OPTIONS: { value: DashboardBoardSize; label: string }[] = [
+  { value: "third", label: "⅓" },
+  { value: "half", label: "½" },
+  { value: "two-thirds", label: "⅔" },
+  { value: "full", label: "Full" },
+];
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function parseISO(day: string): Date {
   return new Date(day + "T12:00:00");
@@ -198,7 +218,11 @@ export default function StudioDashboard({
   requestAuth: () => void;
   notify: (msg: string) => void;
 }) {
-  const [chartMode, setChartMode] = useState<"activity" | "heatmap">("activity");
+  const [chartMode, setChartMode] = useState<"activity" | "bars" | "heatmap">("activity");
+  const [arrange, setArrange] = useState(false);
+  const [dragId, setDragId] = useState<DashboardBoardId | null>(null);
+  const [overId, setOverId] = useState<DashboardBoardId | null>(null);
+  const [hoverDonut, setHoverDonut] = useState<Kind | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [hoverHeat, setHoverHeat] = useState<string | null>(null);
   const [hoverPillar, setHoverPillar] = useState<GrowthPillarKey | null>(null);
@@ -775,44 +799,146 @@ export default function StudioDashboard({
     ? Math.min(dashboard.frameCount, SAMPLE_FRAMES.length)
     : frameSlots.filter(Boolean).length;
 
-  return (
-    <div className={"cd-root" + (dashboard.compact ? " cd-compact" : "")}>
-      {/* Top toolbar row */}
-      <div className="cd-topbar">
-        <div className="cd-topbar-title">
-          <span className="cd-live-dot" aria-hidden />
-          <h2>Personal command center</h2>
-          <small>
-            {guest ? "Previewing sample metrics" : `Synced · ${entries.length} entries`}
-          </small>
-        </div>
-        <div className="cd-topbar-actions">
-          <div className="cd-range-pills" role="group" aria-label="Activity range">
-            {(["7D", "30D", "90D", "1Y"] as DashboardRange[]).map((r) => (
-              <button
-                key={r}
-                type="button"
-                aria-pressed={dashboard.range === r}
-                onClick={() => updateDashboard({ range: r })}
-              >
-                {r}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="cd-opt-btn"
-            onClick={() => setOptionsOpen(true)}
-            aria-label="Dashboard options"
-          >
-            <SlidersHorizontal size={15} />
-            <span>Options</span>
-          </button>
-        </div>
-      </div>
+  // Layout order & resize helpers (persisted in Supabase appearance.dashboardView)
+  const boardOrder: DashboardBoardId[] = useMemo(() => {
+    const valid = new Set<DashboardBoardId>(dashboardBoardIds);
+    const seen = new Set<DashboardBoardId>();
+    const out: DashboardBoardId[] = [];
+    for (const id of [...(dashboard.order || []), ...dashboardBoardIds]) {
+      if (valid.has(id) && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  }, [dashboard.order]);
 
-      {/* Telemetry KPI strip */}
-      {w.stats && (
+  const visibleOrder = boardOrder.filter((id) => w[id]);
+
+  function reorderBoard(fromId: DashboardBoardId, toId: DashboardBoardId) {
+    if (fromId === toId) return;
+    const next = [...boardOrder];
+    const fromIdx = next.indexOf(fromId);
+    const toIdx = next.indexOf(toId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    updateDashboard({ order: next });
+  }
+
+  function moveBoard(id: DashboardBoardId, delta: -1 | 1) {
+    const visIdx = visibleOrder.indexOf(id);
+    const swapId = visibleOrder[visIdx + delta];
+    if (!swapId) return;
+    reorderBoard(id, swapId);
+  }
+
+  function setBoardSize(id: DashboardBoardId, size: DashboardBoardSize) {
+    updateDashboard({
+      sizes: {
+        ...defaultDashboardSizes,
+        ...dashboard.sizes,
+        [id]: size,
+      },
+    });
+  }
+
+  // Category Mix Donut dataset (across all entries)
+  const donutData = useMemo(() => {
+    const counts = new Map<Kind, number>();
+    for (const e of entries) {
+      const k = kind(e);
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    const total = sorted.reduce((s, [, n]) => s + n, 0);
+    const circ = 2 * Math.PI * 52;
+    const slices: {
+      kind: Kind;
+      label: string;
+      color: string;
+      count: number;
+      pct: number;
+      dash: number;
+      offset: number;
+    }[] = [];
+    let offset = 0;
+    for (const [k, n] of sorted) {
+      const pct = total ? (n / total) * 100 : 0;
+      const len = total ? (n / total) * circ : 0;
+      slices.push({
+        kind: k,
+        label: KIND_META[k]?.label || k,
+        color: KIND_META[k]?.color || "#a78bfa",
+        count: n,
+        pct,
+        dash: Math.max(2, len - (sorted.length > 1 ? 3 : 0)),
+        offset: -offset,
+      });
+      offset += len;
+    }
+    return { total, circ, slices };
+  }, [entries]);
+
+  // Weekly rhythm (Mon–Sun) bar chart dataset
+  const weekdayData = useMemo(() => {
+    const counts = [0, 0, 0, 0, 0, 0, 0];
+    for (const e of entries) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(e.event_date)) continue;
+      const day = (parseISO(e.event_date).getDay() + 6) % 7; // Mon=0..Sun=6
+      counts[day]++;
+    }
+    for (const c of dashboard.checkins) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(c.date)) continue;
+      const day = (parseISO(c.date).getDay() + 6) % 7;
+      counts[day]++;
+    }
+    const max = Math.max(1, ...counts);
+    const peakIdx = counts.indexOf(Math.max(...counts));
+    return { counts, max, peakIdx, total: counts.reduce((a, b) => a + b, 0) };
+  }, [entries, dashboard.checkins]);
+
+  // Energy & Mood trendline from check-ins
+  const energyData = useMemo(() => {
+    const sorted = [...dashboard.checkins]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-10);
+    const avg = sorted.length
+      ? sorted.reduce((s, c) => s + c.energy, 0) / sorted.length
+      : 0;
+    const moodFreq = new Map<string, number>();
+    for (const c of sorted) moodFreq.set(c.mood, (moodFreq.get(c.mood) || 0) + 1);
+    const topMood = Array.from(moodFreq.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+    const pts = sorted.map((c, i) => ({
+      x: sorted.length <= 1 ? 110 : 12 + (i / (sorted.length - 1)) * 196,
+      y: 48 - ((c.energy - 1) / 4) * 38,
+      ...c,
+    }));
+    return { sorted, avg, topMood, pts, line: smoothPath(pts) };
+  }, [dashboard.checkins]);
+
+  // Tiny sparkline for telemetry KPI card
+  const kpiSpark = useMemo(() => {
+    const slice = series.slice(-10);
+    const max = Math.max(1, ...slice.map((s) => s.count));
+    const pts = slice.map((s, i) => ({
+      x: slice.length <= 1 ? 50 : 2 + (i / (slice.length - 1)) * 96,
+      y: 24 - (s.count / max) * 20,
+    }));
+    return smoothPath(pts);
+  }, [series]);
+
+  const activeDonutSlice = hoverDonut
+    ? donutData.slices.find((s) => s.kind === hoverDonut) || null
+    : null;
+
+  const boardLabel = (id: DashboardBoardId) =>
+    WIDGET_LABELS.find((x) => x.key === id)?.label || id;
+
+  function renderBoard(id: DashboardBoardId) {
+    switch (id) {
+      case "stats":
+        return (
         <section className="cd-stats" aria-label="Overview metrics">
           <div className="cd-stat">
             <div className="cd-stat-head">
@@ -822,9 +948,16 @@ export default function StudioDashboard({
               </i>
             </div>
             <strong>{loading ? "—" : entries.length}</strong>
-            <small>
-              <span className="cd-badge-pos">+{thisMonthCount}</span> last 30 days
-            </small>
+            <div className="cd-stat-foot">
+              <small>
+                <span className="cd-badge-pos">+{thisMonthCount}</span> last 30d
+              </small>
+              {kpiSpark && (
+                <svg viewBox="0 0 100 28" className="cd-mini-spark" aria-hidden>
+                  <path d={kpiSpark} />
+                </svg>
+              )}
+            </div>
           </div>
 
           <div className="cd-stat">
@@ -852,6 +985,9 @@ export default function StudioDashboard({
               {loading ? "—" : goalSummary.avg}
               <em>%</em>
             </strong>
+            <div className="cd-mini-meter" aria-hidden>
+              <i style={{ width: `${goalSummary.avg}%` }} />
+            </div>
             <small>
               {goalSummary.done} done · {goalSummary.active} active
             </small>
@@ -877,10 +1013,9 @@ export default function StudioDashboard({
             </small>
           </div>
         </section>
-      )}
-
-      {/* Quick Capture pills */}
-      {w.quickCapture && (
+        );
+      case "quickCapture":
+        return (
         <section className="cd-quick" aria-label="Quick capture">
           <span className="cd-quick-label">Quick add</span>
           <div className="cd-quick-row">
@@ -897,16 +1032,9 @@ export default function StudioDashboard({
             ))}
           </div>
         </section>
-      )}
-
-      {/* Main bento grid: Usage Graph + Personal Growth */}
-      {(w.graph || w.growth) && (
-        <div
-          className={
-            "cd-grid-main" + (w.graph && w.growth ? "" : " cd-grid-single")
-          }
-        >
-          {w.graph && (
+        );
+      case "graph":
+        return (
             <section className="cd-card cd-graph-card" aria-label="Graph of use">
               <div className="cd-card-head">
                 <div>
@@ -931,15 +1059,23 @@ export default function StudioDashboard({
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={chartMode === "bars"}
+                    onClick={() => setChartMode("bars")}
+                  >
+                    <BarChart3 size={14} /> Bars
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={chartMode === "heatmap"}
                     onClick={() => setChartMode("heatmap")}
                   >
-                    <LayoutGrid size={14} /> Heatmap
+                    <LayoutGrid size={14} /> Heat
                   </button>
                 </div>
               </div>
 
-              {chartMode === "activity" ? (
+              {chartMode === "activity" || chartMode === "bars" ? (
                 <div className="cd-chart-wrap" onMouseLeave={() => setHoverIdx(null)}>
                   <svg
                     viewBox={`0 0 ${W} ${H}`}
@@ -951,6 +1087,10 @@ export default function StudioDashboard({
                       <linearGradient id="cdAreaGrad" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.38" />
                         <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.01" />
+                      </linearGradient>
+                      <linearGradient id="cdBarGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.95" />
+                        <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.35" />
                       </linearGradient>
                     </defs>
 
@@ -972,17 +1112,41 @@ export default function StudioDashboard({
                       );
                     })}
 
-                    {areaD && <path d={areaD} fill="url(#cdAreaGrad)" />}
-                    {lineD && <path d={lineD} className="cd-line-stroke" />}
-
-                    {hovered && (
-                      <line
-                        x1={hovered.x}
-                        y1={padT}
-                        x2={hovered.x}
-                        y2={padT + plotH}
-                        className="cd-cursor-line"
-                      />
+                    {chartMode === "activity" ? (
+                      <>
+                        {areaD && <path d={areaD} fill="url(#cdAreaGrad)" />}
+                        {lineD && <path d={lineD} className="cd-line-stroke" />}
+                        {hovered && (
+                          <line
+                            x1={hovered.x}
+                            y1={padT}
+                            x2={hovered.x}
+                            y2={padT + plotH}
+                            className="cd-cursor-line"
+                          />
+                        )}
+                      </>
+                    ) : (
+                      chartPoints.map((pt, i) => {
+                        const bw = Math.max(
+                          6,
+                          Math.min(28, (plotW / Math.max(1, chartPoints.length)) * 0.66),
+                        );
+                        const bh = Math.max(pt.count > 0 ? 5 : 2, padT + plotH - pt.y);
+                        return (
+                          <rect
+                            key={"bar-" + i}
+                            x={pt.x - bw / 2}
+                            y={padT + plotH - bh}
+                            width={bw}
+                            height={bh}
+                            rx={Math.min(6, bw / 2)}
+                            className={
+                              "cd-chart-bar" + (hoverIdx === i ? " hot" : "") + (pt.count === 0 ? " zero" : "")
+                            }
+                          />
+                        );
+                      })
                     )}
 
                     {chartPoints.map((pt, i) => {
@@ -1002,7 +1166,7 @@ export default function StudioDashboard({
                               {pt.label}
                             </text>
                           )}
-                          {(pt.count > 0 || isHot) && (
+                          {chartMode === "activity" && (pt.count > 0 || isHot) && (
                             <circle
                               cx={pt.x}
                               cy={pt.y}
@@ -1098,7 +1262,6 @@ export default function StudioDashboard({
                 </div>
               )}
 
-              {/* Breakdown strip */}
               <div className="cd-breakdown">
                 {windowStats.breakdown.length ? (
                   <>
@@ -1129,9 +1292,9 @@ export default function StudioDashboard({
                 )}
               </div>
             </section>
-          )}
-
-          {w.growth && (
+        );
+      case "growth":
+        return (
             <section className="cd-card cd-growth-card" aria-label="Personal growth">
               <div className="cd-card-head">
                 <div>
@@ -1250,18 +1413,127 @@ export default function StudioDashboard({
                 ))}
               </div>
             </section>
-          )}
-        </div>
-      )}
+        );
+      case "distribution":
+        return (
+          <section className="cd-card cd-donut-card" aria-label="Category mix">
+            <div className="cd-card-head">
+              <div>
+                <h3>Category mix</h3>
+                <p>Share of everything in your universe</p>
+              </div>
+              <PieChart size={16} style={{ color: "var(--link)" }} />
+            </div>
+            {donutData.total > 0 ? (
+              <div className="cd-donut-layout">
+                <div className="cd-donut-wrap" onMouseLeave={() => setHoverDonut(null)}>
+                  <svg viewBox="0 0 132 132" className="cd-donut-svg" role="img" aria-label="Category distribution donut chart">
+                    <circle cx="66" cy="66" r="52" className="cd-donut-track" />
+                    {donutData.slices.map((s) => (
+                      <circle
+                        key={s.kind}
+                        cx="66"
+                        cy="66"
+                        r="52"
+                        className="cd-donut-slice"
+                        stroke={s.color}
+                        strokeWidth={hoverDonut === s.kind ? 16 : 12}
+                        strokeDasharray={`${s.dash} ${donutData.circ}`}
+                        strokeDashoffset={s.offset}
+                        opacity={hoverDonut && hoverDonut !== s.kind ? 0.32 : 1}
+                        onMouseEnter={() => setHoverDonut(s.kind)}
+                      />
+                    ))}
+                  </svg>
+                  <div className="cd-donut-center">
+                    <strong>
+                      {activeDonutSlice ? `${Math.round(activeDonutSlice.pct)}%` : donutData.total}
+                    </strong>
+                    <small>
+                      {activeDonutSlice ? activeDonutSlice.label : "Total"}
+                    </small>
+                  </div>
+                </div>
+                <div className="cd-donut-legend">
+                  {donutData.slices.slice(0, 7).map((s) => (
+                    <button
+                      key={s.kind}
+                      type="button"
+                      className={hoverDonut === s.kind ? "on" : ""}
+                      onMouseEnter={() => setHoverDonut(s.kind)}
+                      onMouseLeave={() => setHoverDonut(null)}
+                    >
+                      <i style={{ background: s.color }} />
+                      <span>{s.label}</span>
+                      <b>{s.count}</b>
+                      <em>{Math.round(s.pct)}%</em>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="cd-muted-line">Start adding entries to see your category mix.</p>
+            )}
+          </section>
+        );
+      case "cadence":
+        return (
+          <section className="cd-card cd-cadence-card" aria-label="Weekly rhythm and energy">
+            <div className="cd-card-head">
+              <div>
+                <h3>Weekly rhythm</h3>
+                <p>
+                  {weekdayData.total
+                    ? `Most active on ${WEEKDAYS[weekdayData.peakIdx]} · ${weekdayData.counts[weekdayData.peakIdx]} moments`
+                    : "Your day-of-week activity pattern"}
+                </p>
+              </div>
+              {energyData.topMood && (
+                <span className="cd-done-pill">{energyData.topMood}</span>
+              )}
+            </div>
 
-      {/* Middle bento row: Goals Command Center + Daily Check-in */}
-      {(w.goals || w.checkin) && (
-        <div
-          className={
-            "cd-grid-mid" + (w.goals && w.checkin ? "" : " cd-grid-single")
-          }
-        >
-          {w.goals && (
+            <div className="cd-week-bars" role="img" aria-label="Activity by day of week">
+              {WEEKDAYS.map((day, idx) => {
+                const c = weekdayData.counts[idx];
+                const h = Math.max(c ? 12 : 5, (c / weekdayData.max) * 100);
+                const peak = weekdayData.total > 0 && idx === weekdayData.peakIdx;
+                return (
+                  <div key={day} className={"cd-week-col" + (peak ? " peak" : "")}>
+                    <em>{c || ""}</em>
+                    <div className="cd-week-track">
+                      <i style={{ height: `${h}%` }} />
+                    </div>
+                    <span>{day}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="cd-energy-trend">
+              <div className="cd-energy-head">
+                <strong>Energy pulse</strong>
+                <small>
+                  {energyData.sorted.length
+                    ? `Avg ${energyData.avg.toFixed(1)}/5 · last ${energyData.sorted.length} check-ins`
+                    : "Log check-ins to track energy"}
+                </small>
+              </div>
+              {energyData.pts.length > 0 ? (
+                <svg viewBox="0 0 220 56" className="cd-energy-svg" aria-hidden>
+                  {energyData.line && <path d={energyData.line} className="cd-energy-line" />}
+                  {energyData.pts.map((p) => (
+                    <circle key={p.date} cx={p.x} cy={p.y} r="3.5" className="cd-dot" />
+                  ))}
+                </svg>
+              ) : (
+                <div className="cd-energy-empty">No check-in trend yet</div>
+              )}
+            </div>
+          </section>
+        );
+      case "goals":
+        return (
             <section className="cd-card" aria-label="Goals">
               <div className="cd-card-head">
                 <div>
@@ -1393,9 +1665,9 @@ export default function StudioDashboard({
                 </div>
               )}
             </section>
-          )}
-
-          {w.checkin && (
+        );
+      case "checkin":
+        return (
             <section className="cd-card cd-checkin-card" aria-label="Daily check-in">
               <div className="cd-card-head">
                 <div>
@@ -1467,12 +1739,9 @@ export default function StudioDashboard({
                     : "Save check-in"}
               </button>
             </section>
-          )}
-        </div>
-      )}
-
-      {/* Curated Small Photo Frames */}
-      {w.photos && (
+        );
+      case "photos":
+        return (
         <section className="cd-card cd-photos-card" aria-label="Personal photo frames">
           <div className="cd-card-head">
             <div>
@@ -1562,16 +1831,9 @@ export default function StudioDashboard({
             })}
           </div>
         </section>
-      )}
-
-      {/* Bottom row: Recent Highlights + Coming Up */}
-      {(w.recent || w.upcoming) && (
-        <div
-          className={
-            "cd-grid-bottom" + (w.recent && w.upcoming ? "" : " cd-grid-single")
-          }
-        >
-          {w.recent && (
+        );
+      case "recent":
+        return (
             <section className="cd-card" aria-label="Recent highlights">
               <div className="cd-card-head">
                 <div>
@@ -1626,9 +1888,9 @@ export default function StudioDashboard({
                 <p className="cd-muted-line">Nothing saved yet. Use quick add above to begin.</p>
               )}
             </section>
-          )}
-
-          {w.upcoming && (
+        );
+      case "upcoming":
+        return (
             <section className="cd-card" aria-label="Coming up">
               <div className="cd-card-head">
                 <div>
@@ -1691,9 +1953,178 @@ export default function StudioDashboard({
                 </div>
               )}
             </section>
-          )}
+        );
+    }
+  }
+
+  return (
+    <div
+      className={
+        "cd-root" +
+        (dashboard.compact ? " cd-compact" : "") +
+        (arrange ? " cd-arranging" : "")
+      }
+    >
+      {/* Top toolbar row */}
+      <div className="cd-topbar">
+        <div className="cd-topbar-title">
+          <span className="cd-live-dot" aria-hidden />
+          <h2>Overview</h2>
+          <small>
+            {guest ? "Sample preview" : `${entries.length} entries synced`}
+          </small>
+        </div>
+        <div className="cd-topbar-actions">
+          <div className="cd-range-pills" role="group" aria-label="Activity range">
+            {(["7D", "30D", "90D", "1Y"] as DashboardRange[]).map((r) => (
+              <button
+                key={r}
+                type="button"
+                aria-pressed={dashboard.range === r}
+                onClick={() => updateDashboard({ range: r })}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className={"cd-opt-btn" + (arrange ? " on" : "")}
+            aria-pressed={arrange}
+            onClick={() => setArrange((v) => !v)}
+            title="Drag and resize dashboard cards"
+          >
+            <Move size={15} />
+            <span>{arrange ? "Done" : "Arrange"}</span>
+          </button>
+          <button
+            type="button"
+            className="cd-opt-btn cd-icon-only"
+            onClick={() => setOptionsOpen(true)}
+            aria-label="Dashboard options"
+            title="Dashboard options"
+          >
+            <SlidersHorizontal size={15} />
+          </button>
+        </div>
+      </div>
+
+      {arrange && (
+        <div className="cd-arrange-hint" role="status">
+          <GripVertical size={15} />
+          <span>
+            Drag any card to reorder, pick its width (⅓ · ½ · ⅔ · Full), or use ↑ ↓ arrows. Changes save automatically.
+          </span>
+          <button
+            type="button"
+            className="cd-mini-link"
+            onClick={() =>
+              updateDashboard({
+                order: [...dashboardBoardIds],
+                sizes: { ...defaultDashboardSizes },
+              })
+            }
+          >
+            Reset layout
+          </button>
         </div>
       )}
+
+      {/* Draggable & resizable 12-column bento grid */}
+      <div className="cd-bento">
+        {visibleOrder.map((id, idx) => {
+          const size = dashboard.sizes?.[id] || defaultDashboardSizes[id] || "half";
+          return (
+            <div
+              key={id}
+              className={
+                `cd-slot span-${size}` +
+                (dragId === id ? " is-dragging" : "") +
+                (overId === id && dragId !== id ? " is-drop-target" : "")
+              }
+              draggable={arrange}
+              onDragStart={(e) => {
+                if (!arrange) return;
+                setDragId(id);
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", id);
+              }}
+              onDragOver={(e) => {
+                if (!arrange || !dragId || dragId === id) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (overId !== id) setOverId(id);
+              }}
+              onDragLeave={() => {
+                if (overId === id) setOverId(null);
+              }}
+              onDrop={(e) => {
+                if (!arrange) return;
+                e.preventDefault();
+                const from = (e.dataTransfer.getData("text/plain") || dragId) as DashboardBoardId;
+                if (from && from !== id) reorderBoard(from, id);
+                setDragId(null);
+                setOverId(null);
+              }}
+              onDragEnd={() => {
+                setDragId(null);
+                setOverId(null);
+              }}
+            >
+              {arrange && (
+                <div className="cd-arrange-bar">
+                  <span className="cd-grip" title="Drag to reorder">
+                    <GripVertical size={14} />
+                    <b>{boardLabel(id)}</b>
+                  </span>
+                  <div className="cd-size-pills" role="group" aria-label={`Width for ${boardLabel(id)}`}>
+                    {SIZE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={size === opt.value}
+                        onClick={() => setBoardSize(id, opt.value)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="cd-move-btns">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      aria-label={`Move ${boardLabel(id)} up`}
+                      onClick={() => moveBoard(id, -1)}
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === visibleOrder.length - 1}
+                      aria-label={`Move ${boardLabel(id)} down`}
+                      onClick={() => moveBoard(id, 1)}
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Hide ${boardLabel(id)}`}
+                      onClick={() =>
+                        updateDashboard({
+                          widgets: { ...dashboard.widgets, [id]: false },
+                        })
+                      }
+                    >
+                      <EyeOff size={13} />
+                    </button>
+                  </div>
+                </div>
+              )}
+              {renderBoard(id)}
+            </div>
+          );
+        })}
+      </div>
 
       {/* Photo Frame Picker Modal */}
       {activeSlot !== null && (
@@ -1964,6 +2395,8 @@ export default function StudioDashboard({
                     weeklyTarget: defaultDashboardLook.weeklyTarget,
                     compact: false,
                     widgets: { ...defaultDashboardLook.widgets },
+                    order: [...dashboardBoardIds],
+                    sizes: { ...defaultDashboardSizes },
                     pillarBoost: { ...defaultDashboardLook.pillarBoost },
                   });
                   notify("Dashboard layout reset (photos & check-ins kept)");

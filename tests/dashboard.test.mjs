@@ -48,6 +48,10 @@ test("normalizeLook backfills dashboardView for legacy accounts", () => {
   assert.deepEqual(out.dashboardView, defaultDashboardLook);
   assert.equal(out.dashboardView.frameCount, 6);
   assert.equal(out.dashboardView.range, "30D");
+  assert.equal(out.dashboardView.widgets.distribution, true);
+  assert.equal(out.dashboardView.widgets.cadence, true);
+  assert.ok(out.dashboardView.order.includes("distribution"));
+  assert.equal(out.dashboardView.sizes.graph, "two-thirds");
 });
 
 test("appearance stores dashboardView and photoUnused protects frame photos", () => {
@@ -63,6 +67,8 @@ test("appearance stores dashboardView and photoUnused protects frame photos", ()
         frameCount: 8,
         weeklyTarget: 10,
         compact: true,
+        order: ["photos", "graph", "goals", "growth", "stats"],
+        sizes: { ...defaultDashboardLook.sizes, photos: "half", graph: "full" },
         frames: [
           { id: framePhotoId, caption: "Morning light", source: "upload" },
         ],
@@ -90,6 +96,8 @@ test("appearance stores dashboardView and photoUnused protects frame photos", ()
     assert.equal(saved.appearance.dashboardView.frameCount, 8);
     assert.equal(saved.appearance.dashboardView.frames[0].id, framePhotoId);
     assert.equal(saved.appearance.dashboardView.checkins[0].mood, "Focused");
+    assert.equal(saved.appearance.dashboardView.order[0], "photos");
+    assert.equal(saved.appearance.dashboardView.sizes.photos, "half");
     // Photo referenced in dashboardView.frames must be protected
     assert.equal(ledger(db, "photoUnused", { id: framePhotoId }), false);
     assert.equal(ledger(db, "photoUnused", { id: unusedPhotoId }), true);

@@ -81,26 +81,46 @@ export const growthPillars: {
     color: "#93c5fd",
   },
 ];
-export type DashboardWidgets = {
-  stats: boolean;
-  quickCapture: boolean;
-  graph: boolean;
-  growth: boolean;
-  goals: boolean;
-  photos: boolean;
-  checkin: boolean;
-  upcoming: boolean;
-  recent: boolean;
-};
+export const dashboardBoardIds = [
+  "stats",
+  "quickCapture",
+  "graph",
+  "growth",
+  "goals",
+  "checkin",
+  "distribution",
+  "cadence",
+  "photos",
+  "recent",
+  "upcoming",
+] as const;
+export type DashboardBoardId = (typeof dashboardBoardIds)[number];
+export type DashboardBoardSize = "third" | "half" | "two-thirds" | "full";
+export type DashboardWidgets = Record<DashboardBoardId, boolean>;
 export type DashboardLook = {
   range: DashboardRange;
   frameCount: 4 | 6 | 8;
   weeklyTarget: number;
   compact: boolean;
   widgets: DashboardWidgets;
+  order: DashboardBoardId[];
+  sizes: Record<DashboardBoardId, DashboardBoardSize>;
   frames: DashboardFrame[];
   pillarBoost: Record<GrowthPillarKey, number>;
   checkins: DashboardCheckIn[];
+};
+export const defaultDashboardSizes: Record<DashboardBoardId, DashboardBoardSize> = {
+  stats: "full",
+  quickCapture: "full",
+  graph: "two-thirds",
+  growth: "third",
+  goals: "two-thirds",
+  checkin: "third",
+  distribution: "half",
+  cadence: "half",
+  photos: "full",
+  recent: "half",
+  upcoming: "half",
 };
 export const defaultDashboardLook: DashboardLook = {
   range: "30D",
@@ -113,11 +133,15 @@ export const defaultDashboardLook: DashboardLook = {
     graph: true,
     growth: true,
     goals: true,
-    photos: true,
     checkin: true,
-    upcoming: true,
+    distribution: true,
+    cadence: true,
+    photos: true,
     recent: true,
+    upcoming: true,
   },
+  order: [...dashboardBoardIds],
+  sizes: { ...defaultDashboardSizes },
   frames: [],
   pillarBoost: {
     mind: 0,
@@ -244,6 +268,37 @@ export function normalizeDashboardLook(value: unknown): DashboardLook {
     ...defaultDashboardLook.widgets,
     ...(s.widgets && typeof s.widgets === "object" ? s.widgets : {}),
   };
+  const validSet = new Set<string>(dashboardBoardIds);
+  const rawOrder = Array.isArray(s.order)
+    ? s.order.filter(
+        (id): id is DashboardBoardId =>
+          typeof id === "string" && validSet.has(id),
+      )
+    : [];
+  const seenOrder = new Set<DashboardBoardId>();
+  const order: DashboardBoardId[] = [];
+  for (const id of [...rawOrder, ...dashboardBoardIds]) {
+    if (!seenOrder.has(id)) {
+      seenOrder.add(id);
+      order.push(id);
+    }
+  }
+  const sizes: Record<DashboardBoardId, DashboardBoardSize> = {
+    ...defaultDashboardSizes,
+  };
+  if (s.sizes && typeof s.sizes === "object") {
+    for (const id of dashboardBoardIds) {
+      const val = (s.sizes as Record<string, unknown>)[id];
+      if (
+        val === "third" ||
+        val === "half" ||
+        val === "two-thirds" ||
+        val === "full"
+      ) {
+        sizes[id] = val;
+      }
+    }
+  }
   const frames: DashboardFrame[] = Array.isArray(s.frames)
     ? s.frames
         .slice(0, 8)
@@ -296,6 +351,8 @@ export function normalizeDashboardLook(value: unknown): DashboardLook {
     weeklyTarget,
     compact: !!s.compact,
     widgets,
+    order,
+    sizes,
     frames,
     pillarBoost,
     checkins,

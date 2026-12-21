@@ -19,6 +19,20 @@ const tabSettings = z
   )
   .optional()
   .default({});
+const boardIdSchema = z.enum([
+  "stats",
+  "quickCapture",
+  "graph",
+  "growth",
+  "goals",
+  "checkin",
+  "distribution",
+  "cadence",
+  "photos",
+  "recent",
+  "upcoming",
+]);
+const boardSizeSchema = z.enum(["third", "half", "two-thirds", "full"]);
 const dashboardSettings = z
   .object({
     range: z.enum(["7D", "30D", "90D", "1Y"]),
@@ -35,7 +49,11 @@ const dashboardSettings = z
       checkin: z.boolean(),
       upcoming: z.boolean(),
       recent: z.boolean(),
+      distribution: z.boolean().optional().default(true),
+      cadence: z.boolean().optional().default(true),
     }),
+    order: z.array(boardIdSchema).max(16).optional(),
+    sizes: z.record(z.string(), boardSizeSchema).optional(),
     frames: z
       .array(
         z.object({

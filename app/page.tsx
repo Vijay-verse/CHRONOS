@@ -320,6 +320,7 @@ export default function Studio() {
     [page, view] = useState<Page>("Dashboard"),
     [filter, choose] = useState("All"),
     [query, search] = useState(""),
+    [searchOpen, setSearchOpen] = useState(false),
     [limit, show] = useState(24),
     [date, select] = useState("2025-06-18"),
     [index, slide] = useState(0);
@@ -357,6 +358,7 @@ export default function Studio() {
     choose(f);
     show(24);
     search("");
+    setSearchOpen(false);
     read(null);
     dialog("");
     window.scrollTo(0, 0);
@@ -409,8 +411,10 @@ export default function Studio() {
         (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey))
       ) {
         e.preventDefault();
-        if (!field.current) go("Dashboard");
+        if (!field.current) setSearchOpen(true);
         requestAnimationFrame(() => field.current?.focus());
+      } else if (e.key === "Escape") {
+        setSearchOpen(false);
       }
     }
     call<Account | null>("session")
@@ -954,6 +958,22 @@ export default function Studio() {
           </div>
           {motivation && finder}
           <div className="bar-right">
+            {home && (
+              <button
+                className={"nt-bell bar-icon-btn" + (searchOpen || query ? " has-alerts" : "")}
+                onClick={() => {
+                  const next = !searchOpen;
+                  setSearchOpen(next);
+                  if (next) requestAnimationFrame(() => field.current?.focus());
+                  else if (!query.trim()) search("");
+                }}
+                aria-label="Search"
+                title="Search (/ or Ctrl+K)"
+                aria-expanded={searchOpen || !!query}
+              >
+                <Search size={18} />
+              </button>
+            )}
             <button
               className={"nt-bell" + (dueAlerts.length ? " has-alerts" : "")}
               onClick={() => dialog("notifications")}
@@ -972,12 +992,12 @@ export default function Studio() {
               )}
             </button>
             <button
-              className="custom-key"
+              className="nt-bell bar-icon-btn"
               onClick={custom}
               aria-label="Customize appearance"
+              title="Customize appearance"
             >
               <Palette size={18} />
-              <span>Customize</span>
             </button>
             {guest && (
               <button className="signin-key" onClick={openAccount}>
@@ -1000,6 +1020,22 @@ export default function Studio() {
           </div>
         </header>
         <main>
+          {home && (searchOpen || query.trim()) && (
+            <div className="bar-search-drawer">
+              {finder}
+              <button
+                type="button"
+                className="bar-search-close"
+                aria-label="Close search"
+                onClick={() => {
+                  search("");
+                  setSearchOpen(false);
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
           {home || timeline ? (
             <section
               className={
@@ -1049,7 +1085,7 @@ export default function Studio() {
                 <h1>{pageTitle}</h1>
               )}
               <p className="intro">{home ? config.subtitle : pageSubtitle}</p>
-              {finder}
+              {!home && finder}
               {sample}
             </section>
           ) : motivation ? (

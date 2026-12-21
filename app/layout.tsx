@@ -8,7 +8,7 @@ import "@fontsource/cormorant-garamond/latin-500.css";
 import "@fontsource/cormorant-garamond/latin-400-italic.css";
 
 export const metadata: Metadata = {
-  title: "Chronos — My universe",
+  title: "Chronos",
   description:
     "One personal collection for your notes, memories, songs, dates, favorites and photos.",
   manifest: "/manifest.webmanifest",
