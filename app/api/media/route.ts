@@ -24,6 +24,7 @@ const types = [
   "video/webm",
   "video/quicktime",
   "video/ogg",
+  "image/gif",
 ] as const;
 const schema = z.object({
   size: z
@@ -41,6 +42,8 @@ function validate(b: Buffer, type: string) {
   if (type.endsWith("wav"))
     return head.startsWith("RIFF") && head.endsWith("WAVE");
   if (type.endsWith("ogg")) return head.startsWith("OggS");
+  if (type === "image/gif")
+    return head.startsWith("GIF87a") || head.startsWith("GIF89a");
   return head.slice(4, 8) === "ftyp";
 }
 function problem(e: unknown) {
@@ -92,7 +95,7 @@ export async function POST(req: Request) {
     if (part === 0) {
       if (!validate(data, type))
         throw new RequestError(
-          "Choose a valid MP3, M4A, WAV, Ogg, MP4, MOV or WebM file.",
+          "Choose a valid GIF, MP3, M4A, WAV, Ogg, MP4, MOV or WebM file.",
         );
       let used = 0,
         cursor: string | undefined;

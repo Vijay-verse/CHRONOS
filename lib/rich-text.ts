@@ -16,6 +16,12 @@ export type BlockNode =
   | { type: "heading"; level: 1 | 2 | 3; children: InlineToken[] }
   | { type: "quote"; children: InlineToken[] }
   | { type: "divider" }
+  | {
+      type: "media";
+      kind: "image" | "gif" | "video";
+      alt: string;
+      src: string;
+    }
   | { type: "codeblock"; lang: string; value: string }
   | { type: "bullet"; items: InlineToken[][] }
   | { type: "numbered"; items: InlineToken[][] }
@@ -37,14 +43,60 @@ export function safeHref(raw: string): string {
   }
 }
 
+const UUID_SRC = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DIRECT_IMG_RE = /\.(jpe?g|png|webp|avif|bmp|svg)(?:[?#].*)?$/i;
+const DIRECT_GIF_RE = /\.gif(?:[?#].*)?$/i;
+const DIRECT_VID_RE = /\.(mp4|webm|mov|m4v|ogv)(?:[?#].*)?$/i;
+
+export function parseInlineMediaLine(
+  line: string,
+): { kind: "image" | "gif" | "video"; alt: string; src: string } | null {
+  const m = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(line.trim());
+  if (!m) return null;
+  const alt = m[1].trim().slice(0, 140);
+  const raw = m[2].trim();
+  if (raw.startsWith("chronos-photo:")) {
+    const id = raw.slice("chronos-photo:".length);
+    return UUID_SRC.test(id) ? { kind: "image", alt: alt || "Image", src: raw } : null;
+  }
+  if (raw.startsWith("chronos-gif:")) {
+    const id = raw.slice("chronos-gif:".length);
+    return UUID_SRC.test(id) ? { kind: "gif", alt: alt || "GIF", src: raw } : null;
+  }
+  if (raw.startsWith("chronos-video:")) {
+    const id = raw.slice("chronos-video:".length);
+    return UUID_SRC.test(id) ? { kind: "video", alt: alt || "Video", src: raw } : null;
+  }
+  const href = safeHref(raw);
+  if (!href) return null;
+  if (DIRECT_GIF_RE.test(href)) return { kind: "gif", alt: alt || "GIF", src: href };
+  if (DIRECT_VID_RE.test(href)) return { kind: "video", alt: alt || "Video", src: href };
+  if (DIRECT_IMG_RE.test(href) || /image|img|photo|pic/i.test(alt))
+    return { kind: "image", alt: alt || "Image", src: href };
+  return { kind: "image", alt: alt || "Media", src: href };
+}
+
+export function classifyDirectMediaUrl(
+  raw: string,
+): "image" | "gif" | "video" | null {
+  const href = safeHref(raw);
+  if (!href) return null;
+  if (DIRECT_GIF_RE.test(href)) return "gif";
+  if (DIRECT_VID_RE.test(href)) return "video";
+  if (DIRECT_IMG_RE.test(href)) return "image";
+  return null;
+}
+
 export function extractLinks(text: string, max = 6): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   if (!text) return out;
+  // Ignore inline media tokens (![alt](url)) so they aren't duplicated as link cards
+  const cleaned = text.replace(/!\[[^\]]*\]\([^)]+\)/g, " ");
   // Also match [label](url)
   const mdLink = /\[[^\]]*\]\((https?:\/\/[^\s)]+)\)/g;
   let m: RegExpExecArray | null;
-  while ((m = mdLink.exec(text)) !== null) {
+  while ((m = mdLink.exec(cleaned)) !== null) {
     const href = safeHref(m[1]);
     if (href && !seen.has(href)) {
       seen.add(href);
@@ -53,7 +105,7 @@ export function extractLinks(text: string, max = 6): string[] {
     }
   }
   URL_RE.lastIndex = 0;
-  while ((m = URL_RE.exec(text)) !== null) {
+  while ((m = URL_RE.exec(cleaned)) !== null) {
     const href = safeHref(m[0]);
     if (href && !seen.has(href)) {
       seen.add(href);
@@ -185,6 +237,14 @@ export function parseBlocks(text: string): BlockNode[] {
       continue;
     }
 
+    // Inline media block: ![alt](chronos-photo|gif|video:<uuid> or https://...)
+    const mediaBlock = parseInlineMediaLine(line);
+    if (mediaBlock) {
+      blocks.push({ type: "media", ...mediaBlock });
+      i++;
+      continue;
+    }
+
     // Heading #, ##, ###
     const hm = /^(#{1,3})\s+(.+)$/.exec(line);
     if (hm) {
@@ -260,6 +320,7 @@ export function parseBlocks(text: string): BlockNode[] {
       lines[i].trim() !== "" &&
       !lines[i].trim().startsWith("```") &&
       !/^(?:---|\*\*\*|___)$/.test(lines[i].trim()) &&
+      !parseInlineMediaLine(lines[i].trim()) &&
       !/^#{1,3}\s+/.test(lines[i].trim()) &&
       !/^>\s?/.test(lines[i].trim()) &&
       !/^[-*•]\s+/.test(lines[i].trim()) &&
@@ -291,6 +352,7 @@ export function stripRichText(text: string): string {
   return text
     .replace(/\r\n/g, "\n")
     .replace(/```[\s\S]*?```/g, (m) => m.replace(/```[a-zA-Z0-9_-]*\n?|\n?```/g, ""))
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1")
     .replace(/^#{1,3}\s+/gm, "")
     .replace(/^>\s?/gm, "")

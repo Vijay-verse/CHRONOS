@@ -1,11 +1,13 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bold,
   CheckSquare,
   Code,
+  Columns2,
   Eye,
   Heading2,
   Highlighter,
+  ImagePlus,
   Italic,
   Link2,
   List,
@@ -15,12 +17,21 @@ import {
   Quote,
   Redo2,
   RemoveFormatting,
+  Sparkles,
   Strikethrough,
   Underline,
   Undo2,
+  Upload,
+  Video,
   X,
 } from "lucide-react";
-import { safeHref, stripRichText, toggleChecklistLine } from "@/lib/rich-text";
+import {
+  classifyDirectMediaUrl,
+  safeHref,
+  stripRichText,
+  toggleChecklistLine,
+} from "@/lib/rich-text";
+import { compress, sendClip, sendPhoto } from "@/lib/studio";
 import RichText from "./RichText";
 
 export default function RichEditor({
@@ -39,12 +50,133 @@ export default function RichEditor({
   maxLength?: number;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  const [mode, setMode] = useState<"write" | "preview">("write");
+  const valueRef = useRef(value);
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
+  const mediaFileRef = useRef<HTMLInputElement>(null);
+  const [mode, setMode] = useState<"write" | "split" | "preview">("write");
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [linkLabel, setLinkLabel] = useState("");
+  const [mediaPop, setMediaPop] = useState<null | "image" | "gif" | "video">(null);
+  const [mediaUrl, setMediaUrl] = useState("");
+  const [mediaAlt, setMediaAlt] = useState("");
+  const [uploading, setUploading] = useState("");
+  const [mediaErr, setMediaErr] = useState("");
+  const [dragging, setDragging] = useState(false);
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
+
+  function insertBlockAt(snippet: string, pos?: number) {
+    const cur = valueRef.current;
+    const at = pos ?? ref.current?.selectionStart ?? cur.length;
+    const before = cur.slice(0, at);
+    const after = cur.slice(at);
+    const lead =
+      before && !before.endsWith("\n\n")
+        ? before.endsWith("\n")
+          ? "\n"
+          : "\n\n"
+        : "";
+    const trail = after
+      ? after.startsWith("\n\n")
+        ? ""
+        : after.startsWith("\n")
+          ? "\n"
+          : "\n\n"
+      : "\n\n";
+    const next = before + lead + snippet + trail + after;
+    if (next.length > maxLength) {
+      setMediaErr("Entry is too long to insert more content.");
+      return;
+    }
+    const cursorPos = before.length + lead.length + snippet.length + trail.length;
+    valueRef.current = next;
+    setUndoStack((s) => [...s.slice(-39), cur]);
+    setRedoStack([]);
+    onChange(next);
+    if (mode === "preview") setMode("write");
+    requestAnimationFrame(() => {
+      if (!ref.current) return;
+      ref.current.focus();
+      ref.current.setSelectionRange(cursorPos, cursorPos);
+    });
+  }
+
+  async function uploadInlineFile(file: File, forcedPos?: number) {
+    setMediaErr("");
+    const cursor = forcedPos ?? ref.current?.selectionStart ?? valueRef.current.length;
+    const cleanAlt = (file.name || "")
+      .replace(/\.[^.]+$/, "")
+      .replace(/[\[\]()]/g, "")
+      .slice(0, 60);
+    try {
+      if (file.type === "image/gif") {
+        if (file.size > 40 * 1024 * 1024) throw Error("GIF must be 40 MB or smaller.");
+        setUploading("Uploading GIF…");
+        const id = await sendClip(file, setUploading);
+        insertBlockAt(`![${cleanAlt || "GIF"}](chronos-gif:${id})`, cursor);
+      } else if (/^image\/(jpe?g|png|webp|avif)$/.test(file.type)) {
+        setUploading("Uploading image…");
+        const blob = await compress(file);
+        const id = await sendPhoto(blob);
+        insertBlockAt(`![${cleanAlt || "Image"}](chronos-photo:${id})`, cursor);
+      } else if (/^video\//.test(file.type)) {
+        if (file.size > 40 * 1024 * 1024) throw Error("Video must be 40 MB or smaller.");
+        setUploading("Uploading video…");
+        const id = await sendClip(file, setUploading);
+        insertBlockAt(`![${cleanAlt || "Video"}](chronos-video:${id})`, cursor);
+      } else {
+        throw Error("Paste or pick a JPEG, PNG, WebP, GIF, MP4, WebM, or MOV file.");
+      }
+      setMediaPop(null);
+    } catch (e) {
+      setMediaErr((e as Error).message || "Could not upload media. Sign in first.");
+    } finally {
+      setUploading("");
+    }
+  }
+
+  function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const files = Array.from(e.clipboardData?.files || []).filter(
+      (f) => f.type.startsWith("image/") || f.type.startsWith("video/"),
+    );
+    if (files.length > 0) {
+      e.preventDefault();
+      const pos = e.currentTarget.selectionStart;
+      void uploadInlineFile(files[0], pos);
+      return;
+    }
+    const text = e.clipboardData?.getData("text/plain")?.trim() || "";
+    const mediaKind = text && !text.includes("\n") && !text.includes(" ") ? classifyDirectMediaUrl(text) : null;
+    if (mediaKind) {
+      e.preventDefault();
+      const label = mediaKind === "gif" ? "GIF" : mediaKind === "video" ? "Video" : "Image";
+      insertBlockAt(`![${label}](${safeHref(text)})`, e.currentTarget.selectionStart);
+    }
+  }
+
+  function handleDrop(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDragging(false);
+    const file = Array.from(e.dataTransfer?.files || []).find(
+      (f) => f.type.startsWith("image/") || f.type.startsWith("video/"),
+    );
+    if (file) void uploadInlineFile(file);
+  }
+
+  function commitMediaUrl() {
+    const href = safeHref(mediaUrl);
+    if (!href) return;
+    const altClean = mediaAlt.trim().replace(/[\[\]()]/g, "").slice(0, 80);
+    const fallbackLabel =
+      mediaPop === "gif" ? "GIF" : mediaPop === "video" ? "Video" : "Image";
+    insertBlockAt(`![${altClean || fallbackLabel}](${href})`);
+    setMediaPop(null);
+    setMediaUrl("");
+    setMediaAlt("");
+  }
 
   function pushValue(next: string, selStart?: number, selEnd?: number) {
     if (next === value) return;
@@ -286,7 +418,30 @@ export default function RichEditor({
   const readMin = Math.max(1, Math.round(words / 200));
 
   return (
-    <div className="rte-wrap">
+    <div
+      className={"rte-wrap" + (dragging ? " is-dragging" : "")}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes("Files")) {
+          e.preventDefault();
+          if (!dragging) setDragging(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);
+      }}
+      onDrop={handleDrop}
+    >
+      <input
+        ref={mediaFileRef}
+        type="file"
+        hidden
+        accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void uploadInlineFile(f);
+          e.target.value = "";
+        }}
+      />
       <div className="rte-toolbar" role="toolbar" aria-label="Text formatting">
         <div className="rte-tools">
           <button
@@ -397,6 +552,46 @@ export default function RichEditor({
           <i className="rte-sep" aria-hidden />
           <button
             type="button"
+            title="Insert image or screenshot inline"
+            aria-label="Insert image inline"
+            disabled={!!uploading}
+            onClick={() => {
+              setLinkOpen(false);
+              setMediaErr("");
+              setMediaPop(mediaPop === "image" ? null : "image");
+            }}
+          >
+            <ImagePlus size={15} />
+          </button>
+          <button
+            type="button"
+            title="Insert animated GIF inline"
+            aria-label="Insert GIF inline"
+            disabled={!!uploading}
+            onClick={() => {
+              setLinkOpen(false);
+              setMediaErr("");
+              setMediaPop(mediaPop === "gif" ? null : "gif");
+            }}
+          >
+            <Sparkles size={15} />
+          </button>
+          <button
+            type="button"
+            title="Insert video inline"
+            aria-label="Insert video inline"
+            disabled={!!uploading}
+            onClick={() => {
+              setLinkOpen(false);
+              setMediaErr("");
+              setMediaPop(mediaPop === "video" ? null : "video");
+            }}
+          >
+            <Video size={15} />
+          </button>
+          <i className="rte-sep" aria-hidden />
+          <button
+            type="button"
             title="Clear formatting on selection"
             aria-label="Clear formatting"
             onClick={clearFormatting}
@@ -435,6 +630,15 @@ export default function RichEditor({
           <button
             type="button"
             role="tab"
+            aria-selected={mode === "split"}
+            className="rte-split-tab"
+            onClick={() => setMode("split")}
+          >
+            <Columns2 size={13} /> Split
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={mode === "preview"}
             onClick={() => setMode("preview")}
           >
@@ -442,6 +646,86 @@ export default function RichEditor({
           </button>
         </div>
       </div>
+
+      {uploading && (
+        <div className="rte-status-bar" role="status">
+          {uploading}
+        </div>
+      )}
+      {mediaErr && (
+        <div className="rte-err-bar" role="alert">
+          <span>{mediaErr}</span>
+          <button type="button" onClick={() => setMediaErr("")} aria-label="Dismiss error">
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {mediaPop && (
+        <div className="rte-link-pop">
+          <button
+            type="button"
+            className="action rte-upload-inline"
+            disabled={!!uploading}
+            onClick={() => {
+              if (!mediaFileRef.current) return;
+              mediaFileRef.current.accept =
+                mediaPop === "gif"
+                  ? "image/gif"
+                  : mediaPop === "video"
+                    ? "video/mp4,video/webm,video/quicktime"
+                    : "image/jpeg,image/png,image/webp,image/gif";
+              mediaFileRef.current.click();
+            }}
+          >
+            <Upload size={13} /> Upload {mediaPop}
+          </button>
+          <input
+            type="url"
+            placeholder={
+              mediaPop === "gif"
+                ? "Or paste a GIF link (https://…/anim.gif)"
+                : mediaPop === "video"
+                  ? "Or paste a video link (https://…/clip.mp4)"
+                  : "Or paste an image link (https://…/pic.jpg)"
+            }
+            value={mediaUrl}
+            onChange={(e) => setMediaUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitMediaUrl();
+              } else if (e.key === "Escape") {
+                setMediaPop(null);
+              }
+            }}
+            aria-label={`${mediaPop} URL`}
+          />
+          <input
+            type="text"
+            placeholder="Caption (optional)"
+            value={mediaAlt}
+            onChange={(e) => setMediaAlt(e.target.value)}
+            aria-label="Media caption"
+          />
+          <button
+            type="button"
+            className="action fill rte-link-add"
+            disabled={!safeHref(mediaUrl)}
+            onClick={commitMediaUrl}
+          >
+            Insert
+          </button>
+          <button
+            type="button"
+            className="rte-link-cancel"
+            onClick={() => setMediaPop(null)}
+            aria-label="Cancel media insert"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
       {linkOpen && (
         <div className="rte-link-pop">
@@ -487,7 +771,40 @@ export default function RichEditor({
         </div>
       )}
 
-      {mode === "write" ? (
+      {mode === "split" ? (
+        <div className="rte-split-pane">
+          <textarea
+            ref={ref}
+            aria-label={ariaLabel}
+            className="rte-textarea"
+            rows={rows}
+            maxLength={maxLength}
+            value={value}
+            placeholder={placeholder}
+            onKeyDown={onKeyDown}
+            onPaste={handlePaste}
+            onChange={(e) => {
+              setUndoStack((s) => [...s.slice(-39), value]);
+              setRedoStack([]);
+              onChange(e.target.value);
+            }}
+          />
+          <div className="rte-preview-pane rte-split-preview">
+            {value.trim() ? (
+              <RichText
+                content={value}
+                onToggleCheck={(lineIdx) =>
+                  pushValue(toggleChecklistLine(value, lineIdx))
+                }
+              />
+            ) : (
+              <p className="rte-empty">
+                Live preview appears here — paste images, GIFs or videos right between paragraphs.
+              </p>
+            )}
+          </div>
+        </div>
+      ) : mode === "write" ? (
         <textarea
           ref={ref}
           aria-label={ariaLabel}
@@ -497,6 +814,7 @@ export default function RichEditor({
           value={value}
           placeholder={placeholder}
           onKeyDown={onKeyDown}
+          onPaste={handlePaste}
           onChange={(e) => {
             setUndoStack((s) => [...s.slice(-39), value]);
             setRedoStack([]);
@@ -523,7 +841,7 @@ export default function RichEditor({
           {words} {words === 1 ? "word" : "words"} · {value.length.toLocaleString()} chars
           {words >= 40 ? ` · ${readMin} min read` : ""}
         </span>
-        <span className="rte-hints">Ctrl+B bold · Ctrl+I italic · Ctrl+K link</span>
+        <span className="rte-hints">Paste/drop images, GIFs &amp; videos inline · Ctrl+B bold · Ctrl+K link</span>
       </div>
     </div>
   );

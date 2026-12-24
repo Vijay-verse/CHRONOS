@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  classifyDirectMediaUrl,
   extractLinks,
   parseBlocks,
   parseInline,
+  parseInlineMediaLine,
   safeHref,
   stripRichText,
   toggleChecklistLine,
@@ -110,4 +112,72 @@ test("parseLinkInstant classifies YouTube, Vimeo, Spotify, Apple Music, SoundClo
   assert.equal(web.domain, "github.com");
 
   assert.equal(parseLinkInstant("javascript:alert(1)"), null);
+});
+
+test("parseInlineMediaLine supports Chronos UUID refs and external image/GIF/video URLs safely", () => {
+  const uid = "123e4567-e89b-12d3-a456-426614174000";
+  assert.deepEqual(parseInlineMediaLine(`![Morning sky](chronos-photo:${uid})`), {
+    kind: "image",
+    alt: "Morning sky",
+    src: `chronos-photo:${uid}`,
+  });
+  assert.deepEqual(parseInlineMediaLine(`![Dance](chronos-gif:${uid})`), {
+    kind: "gif",
+    alt: "Dance",
+    src: `chronos-gif:${uid}`,
+  });
+  assert.deepEqual(parseInlineMediaLine(`![Demo](chronos-video:${uid})`), {
+    kind: "video",
+    alt: "Demo",
+    src: `chronos-video:${uid}`,
+  });
+  assert.deepEqual(parseInlineMediaLine("![Funny](https://media.example.com/cat.gif?v=1)"), {
+    kind: "gif",
+    alt: "Funny",
+    src: "https://media.example.com/cat.gif?v=1",
+  });
+  assert.deepEqual(parseInlineMediaLine("![](https://example.com/clip.mp4)"), {
+    kind: "video",
+    alt: "Video",
+    src: "https://example.com/clip.mp4",
+  });
+  assert.deepEqual(parseInlineMediaLine("![Shot](https://example.com/photo.png)"), {
+    kind: "image",
+    alt: "Shot",
+    src: "https://example.com/photo.png",
+  });
+  assert.equal(parseInlineMediaLine("![Bad](chronos-photo:not-a-uuid)"), null);
+  assert.equal(parseInlineMediaLine("![Bad](javascript:alert(1))"), null);
+  assert.equal(parseInlineMediaLine("regular text"), null);
+});
+
+test("classifyDirectMediaUrl detects direct media files and ignores regular web pages", () => {
+  assert.equal(classifyDirectMediaUrl("https://example.com/anim.gif"), "gif");
+  assert.equal(classifyDirectMediaUrl("https://example.com/pic.webp?size=lg"), "image");
+  assert.equal(classifyDirectMediaUrl("https://example.com/movie.webm"), "video");
+  assert.equal(classifyDirectMediaUrl("https://example.com/article"), null);
+  assert.equal(classifyDirectMediaUrl("javascript:alert(1)"), null);
+});
+
+test("parseBlocks interleaves paragraphs and inline media, while extractLinks and stripRichText ignore media tokens", () => {
+  const uid = "123e4567-e89b-12d3-a456-426614174000";
+  const doc = [
+    "Intro paragraph",
+    `![Sketch](chronos-photo:${uid})`,
+    "Middle text with https://example.com/page",
+    "![Loop](https://cdn.example.com/loop.gif)",
+    "Closing thought",
+  ].join("\n");
+  const blocks = parseBlocks(doc);
+  assert.deepEqual(
+    blocks.map((b) => b.type),
+    ["paragraph", "media", "paragraph", "media", "paragraph"],
+  );
+  assert.equal(blocks[1].kind, "image");
+  assert.equal(blocks[3].kind, "gif");
+  assert.deepEqual(extractLinks(doc), ["https://example.com/page"]);
+  assert.equal(
+    stripRichText(doc),
+    "Intro paragraph\nMiddle text with https://example.com/page\nClosing thought",
+  );
 });

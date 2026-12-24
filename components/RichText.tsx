@@ -1,9 +1,26 @@
+/* eslint-disable @next/next/no-img-element */
 import { Fragment } from "react";
+import { PictureInPicture2 } from "lucide-react";
 import {
   parseBlocks,
   type InlineToken,
   safeHref,
 } from "@/lib/rich-text";
+import { media, photo } from "@/lib/studio";
+import { useFloatingPlayer } from "./FloatingPlayer";
+
+function resolveMediaSrc(raw: string): string {
+  if (raw.startsWith("chronos-photo:")) {
+    return photo(raw.slice("chronos-photo:".length));
+  }
+  if (raw.startsWith("chronos-gif:")) {
+    return media(raw.slice("chronos-gif:".length));
+  }
+  if (raw.startsWith("chronos-video:")) {
+    return media(raw.slice("chronos-video:".length));
+  }
+  return safeHref(raw);
+}
 
 function renderInline(tokens: InlineToken[], keyPrefix: string) {
   return tokens.map((tok, i) => {
@@ -60,6 +77,7 @@ export default function RichText({
   onToggleCheck?: (lineIndex: number) => void;
   className?: string;
 }) {
+  const player = useFloatingPlayer();
   const blocks = parseBlocks(content);
   if (!blocks.length) return null;
 
@@ -85,6 +103,65 @@ export default function RichText({
             );
           case "divider":
             return <hr key={k} className="rte-hr" />;
+          case "media": {
+            const url = resolveMediaSrc(block.src);
+            if (!url) return null;
+            if (block.kind === "video") {
+              return (
+                <figure key={k} className="rte-media-block">
+                  <video
+                    controls
+                    playsInline
+                    preload="metadata"
+                    src={url}
+                    className="rte-video"
+                  />
+                  <figcaption className="rte-media-cap">
+                    <span>{block.alt !== "Video" ? block.alt : ""}</span>
+                    <button
+                      type="button"
+                      className="fp-pop-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        player.play({
+                          id: "inline:" + block.src,
+                          kind: "video",
+                          mode: "video",
+                          src: url,
+                          title: block.alt || "Video",
+                          externalUrl: url.startsWith("http") ? url : undefined,
+                        });
+                      }}
+                    >
+                      <PictureInPicture2 size={12} /> Float
+                    </button>
+                  </figcaption>
+                </figure>
+              );
+            }
+            return (
+              <figure key={k} className="rte-media-block">
+                <img
+                  src={url}
+                  alt={block.alt}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className={
+                    "rte-img" + (block.kind === "gif" ? " is-gif" : "")
+                  }
+                />
+                {block.kind === "gif" && (
+                  <span className="rte-gif-badge">GIF</span>
+                )}
+                {block.alt &&
+                  !/^(image|gif|photo|pic|media)$/i.test(block.alt) && (
+                    <figcaption className="rte-media-cap">
+                      <span>{block.alt}</span>
+                    </figcaption>
+                  )}
+              </figure>
+            );
+          }
           case "codeblock":
             return (
               <pre key={k} className="rte-codeblock">
