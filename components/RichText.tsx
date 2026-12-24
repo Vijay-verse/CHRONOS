@@ -9,7 +9,7 @@ import {
 import { media, photo } from "@/lib/studio";
 import { useFloatingPlayer } from "./FloatingPlayer";
 
-function resolveMediaSrc(raw: string): string {
+export function resolveMediaSrc(raw: string): string {
   if (raw.startsWith("chronos-photo:")) {
     return photo(raw.slice("chronos-photo:".length));
   }

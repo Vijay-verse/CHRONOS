@@ -593,22 +593,27 @@
 }
 .rte-media-block {
   position: relative;
-  margin: 4px 0;
+  display: inline-block;
+  width: fit-content;
+  max-width: min(100%, 540px);
+  margin: 6px 0;
   border-radius: 12px;
   overflow: hidden;
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--base) 65%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  background: transparent;
 }
 .rte-img {
   display: block;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   max-height: 460px;
   object-fit: contain;
-  background: #0b0a11;
+  border-radius: 11px;
 }
 .rte-video {
   display: block;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   max-height: 440px;
   background: #000;
 }
@@ -635,6 +640,185 @@
   font-size: 12px;
   color: var(--sub);
   border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 60%, var(--base));
+}
+
+/* Visual inline document editor (Google Docs / Evernote style — no raw markdown URLs) */
+.rte-doc-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px 20px;
+  min-height: 150px;
+  cursor: text;
+}
+.fw-sheet .rte-doc-canvas {
+  min-height: clamp(320px, 50dvh, 620px);
+  padding: 20px 24px 40px;
+}
+.rte-split-pane .rte-doc-canvas {
+  max-height: 520px;
+  overflow: auto;
+}
+.fw-sheet .rte-split-pane .rte-doc-canvas {
+  max-height: 68dvh;
+}
+.rte-doc-text-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.album .dialog .rte-block-ta,
+.rte-block-ta {
+  padding: 2px 0 !important;
+  min-height: 0 !important;
+  resize: none !important;
+  overflow: hidden !important;
+  display: block;
+}
+.fw-sheet .rte-block-ta {
+  min-height: 0 !important;
+  padding: 2px 0 !important;
+}
+.rte-write-above {
+  align-self: flex-start;
+  padding: 3px 10px;
+  margin-bottom: 4px;
+  border-radius: 999px;
+  border: 1px dashed var(--line);
+  color: var(--sub);
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.72;
+  transition: opacity 0.14s, border-color 0.14s, color 0.14s;
+}
+.rte-write-above:hover {
+  opacity: 1;
+  color: var(--link);
+  border-color: var(--accent);
+}
+.rte-inline-media {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  width: fit-content;
+  max-width: min(100%, 540px);
+  margin: 8px 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1.5px solid transparent;
+  box-shadow: 0 6px 24px #00000028;
+  transition: border-color 0.16s, box-shadow 0.16s;
+  outline: none;
+  cursor: pointer;
+}
+.rte-inline-media.is-video {
+  background: #000;
+  width: min(100%, 540px);
+}
+.rte-inline-media:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.rte-inline-media.is-selected,
+.rte-inline-media:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent), 0 10px 30px #00000038;
+}
+.rte-inline-media.is-uploading {
+  opacity: 0.72;
+  border-color: var(--accent);
+}
+.rte-inline-img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  border-radius: 10px;
+  user-select: none;
+}
+.rte-inline-vid {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  background: #000;
+}
+.rte-upload-badge {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #0b0a11d8;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+  white-space: nowrap;
+}
+.rte-media-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #0b0a11d4;
+  border: 1px solid #ffffff20;
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-2px);
+  transition: opacity 0.14s, transform 0.14s;
+}
+.rte-inline-media:hover .rte-media-actions,
+.rte-inline-media.is-selected .rte-media-actions,
+.rte-inline-media:focus-within .rte-media-actions {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.studio .rte-media-actions button,
+.rte-media-actions button {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: #f3f1fb;
+}
+.rte-media-actions button:hover:not(:disabled) {
+  background: #ffffff24;
+}
+.rte-media-actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.rte-media-actions button.danger:hover:not(:disabled) {
+  background: #e2485a;
+  color: #fff;
+}
+.rte-inline-cap {
+  padding: 5px 10px 7px;
+  font-size: 12px;
+  color: var(--sub);
+  background: color-mix(in srgb, var(--surface) 75%, var(--base));
+  border-top: 1px solid var(--line);
+}
+.album .dialog .rte-inline-cap-input,
+.rte-inline-cap-input {
+  border: 0 !important;
+  border-top: 1px solid var(--line) !important;
+  border-radius: 0 !important;
+  padding: 6px 10px !important;
+  font-size: 12.5px !important;
+  background: color-mix(in srgb, var(--surface) 88%, var(--base)) !important;
+  color: var(--ink) !important;
+  outline: none !important;
 }
 @media (max-width: 860px) {
   .rte-split-pane {

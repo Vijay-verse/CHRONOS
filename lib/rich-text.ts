@@ -31,6 +31,99 @@ export type BlockNode =
     }
   | { type: "paragraph"; lines: InlineToken[][] };
 
+export type EditorDocBlock =
+  | { type: "text"; value: string }
+  | {
+      type: "media";
+      kind: "image" | "gif" | "video";
+      alt: string;
+      src: string;
+    };
+
+export function formatMediaToken(
+  kind: "image" | "gif" | "video",
+  alt: string,
+  src: string,
+): string {
+  const cleanAlt = alt.trim().replace(/[\[\]()]/g, "").slice(0, 80);
+  const label =
+    cleanAlt || (kind === "gif" ? "GIF" : kind === "video" ? "Video" : "Image");
+  return `![${label}](${src})`;
+}
+
+/** Splits stored note text into alternating text and visual media blocks for the editor. */
+export function parseEditorDoc(text: string): EditorDocBlock[] {
+  if (!text) return [{ type: "text", value: "" }];
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const blocks: EditorDocBlock[] = [];
+  let textBuf: string[] = [];
+  let inFence = false;
+
+  const flushText = () => {
+    if (!textBuf.length) return;
+    // Trim boundary blank lines introduced by block separation around media
+    let start = 0;
+    let end = textBuf.length;
+    if (blocks.length > 0) {
+      while (start < end && textBuf[start] === "") start++;
+    }
+    while (end > start && textBuf[end - 1] === "") end--;
+    const value = textBuf.slice(start, end).join("\n");
+    if (value || blocks.length === 0) {
+      blocks.push({ type: "text", value });
+    }
+    textBuf = [];
+  };
+
+  for (const line of lines) {
+    if (line.trim().startsWith("```")) {
+      inFence = !inFence;
+      textBuf.push(line);
+      continue;
+    }
+    if (!inFence) {
+      const m = parseInlineMediaLine(line);
+      if (m) {
+        flushText();
+        blocks.push({ type: "media", ...m });
+        continue;
+      }
+    }
+    textBuf.push(line);
+  }
+  if (textBuf.length) {
+    let start = 0;
+    let end = textBuf.length;
+    if (blocks.length > 0) {
+      while (start < end && textBuf[start] === "") start++;
+    }
+    const value = textBuf.slice(start, end).join("\n");
+    blocks.push({ type: "text", value });
+  }
+
+  // Ensure the editor always has a writable text block at the start and end
+  if (!blocks.length) return [{ type: "text", value: "" }];
+  if (blocks[blocks.length - 1].type === "media") {
+    blocks.push({ type: "text", value: "" });
+  }
+  // Ensure every pair of adjacent media blocks has an optional blank slot only when needed;
+  // clicking above/between media also lets users insert text cleanly.
+  return blocks;
+}
+
+/** Rebuilds stored Markdown-lite text from editor blocks, merging adjacent text cleanly. */
+export function serializeEditorDoc(blocks: EditorDocBlock[]): string {
+  const parts: string[] = [];
+  for (const b of blocks) {
+    if (b.type === "media") {
+      parts.push(formatMediaToken(b.kind, b.alt, b.src));
+    } else if (b.value.length > 0) {
+      parts.push(b.value);
+    }
+  }
+  return parts.join("\n\n");
+}
+
 const URL_RE = /https?:\/\/[^\s<>()]+/g;
 
 export function safeHref(raw: string): string {

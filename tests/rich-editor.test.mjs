@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import {
   classifyDirectMediaUrl,
   extractLinks,
+  formatMediaToken,
   parseBlocks,
+  parseEditorDoc,
   parseInline,
   parseInlineMediaLine,
   safeHref,
+  serializeEditorDoc,
   stripRichText,
   toggleChecklistLine,
 } from "../lib/rich-text.ts";
@@ -180,4 +183,42 @@ test("parseBlocks interleaves paragraphs and inline media, while extractLinks an
     stripRichText(doc),
     "Intro paragraph\nMiddle text with https://example.com/page\nClosing thought",
   );
+});
+
+test("parseEditorDoc and serializeEditorDoc round-trip visual blocks cleanly", () => {
+  const uid = "c20fdcff-966c-48cc-9008-be6c2bd80f47";
+  const doc = [
+    "FORMAT:",
+    "4:5 vertical poster",
+    "",
+    `![thumb-1920-518783](chronos-photo:${uid})`,
+    "",
+    "CORE IDEA:",
+    "CHASE GREATNESS.",
+  ].join("\n");
+
+  const blocks = parseEditorDoc(doc);
+  assert.deepEqual(
+    blocks.map((b) => b.type),
+    ["text", "media", "text"],
+  );
+  assert.equal(blocks[0].value, "FORMAT:\n4:5 vertical poster");
+  assert.equal(blocks[1].kind, "image");
+  assert.equal(blocks[1].src, `chronos-photo:${uid}`);
+  assert.equal(blocks[2].value, "CORE IDEA:\nCHASE GREATNESS.");
+  assert.equal(serializeEditorDoc(blocks), doc);
+
+  // Leading media always leaves a trailing writable text block
+  const leading = parseEditorDoc(`![Hero](chronos-gif:${uid})`);
+  assert.deepEqual(
+    leading.map((b) => b.type),
+    ["media", "text"],
+  );
+  assert.equal(formatMediaToken("gif", "My [funny] gif", `chronos-gif:${uid}`), `![My funny gif](chronos-gif:${uid})`);
+
+  // Code fences containing markdown image syntax stay as editable text
+  const fenced = "```\n![raw](https://example.com/a.png)\n```";
+  const fencedBlocks = parseEditorDoc(fenced);
+  assert.equal(fencedBlocks.length, 1);
+  assert.equal(fencedBlocks[0].type, "text");
 });

@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+/* eslint-disable @next/next/no-img-element */
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   Bold,
   CheckSquare,
   Code,
@@ -14,11 +17,14 @@ import {
   ListOrdered,
   Minus,
   PenLine,
+  PictureInPicture2,
   Quote,
   Redo2,
   RemoveFormatting,
   Sparkles,
   Strikethrough,
+  Trash2,
+  Type,
   Underline,
   Undo2,
   Upload,
@@ -27,12 +33,98 @@ import {
 } from "lucide-react";
 import {
   classifyDirectMediaUrl,
+  type EditorDocBlock,
+  parseEditorDoc,
+  parseInlineMediaLine,
   safeHref,
+  serializeEditorDoc,
   stripRichText,
   toggleChecklistLine,
 } from "@/lib/rich-text";
 import { compress, sendClip, sendPhoto } from "@/lib/studio";
-import RichText from "./RichText";
+import RichText, { resolveMediaSrc } from "./RichText";
+import { useFloatingPlayer } from "./FloatingPlayer";
+
+type PendingMedia = {
+  id: string;
+  afterBlockIdx: number;
+  kind: "image" | "gif" | "video";
+  previewUrl: string;
+  label: string;
+};
+
+function mergeAdjacentText(blocks: EditorDocBlock[]): EditorDocBlock[] {
+  const out: EditorDocBlock[] = [];
+  for (const b of blocks) {
+    const prev = out[out.length - 1];
+    if (b.type === "text" && prev && prev.type === "text") {
+      const joined =
+        prev.value && b.value
+          ? `${prev.value}\n\n${b.value}`
+          : prev.value || b.value;
+      out[out.length - 1] = { type: "text", value: joined };
+    } else {
+      out.push(b);
+    }
+  }
+  if (!out.length) return [{ type: "text", value: "" }];
+  if (out[out.length - 1].type === "media") {
+    out.push({ type: "text", value: "" });
+  }
+  return out;
+}
+
+function AutoTextarea({
+  value,
+  placeholder,
+  ariaLabel,
+  maxLength,
+  minRows,
+  textareaRef,
+  onFocus,
+  onKeyDown,
+  onPaste,
+  onChange,
+}: {
+  value: string;
+  placeholder?: string;
+  ariaLabel: string;
+  maxLength: number;
+  minRows: number;
+  textareaRef: (el: HTMLTextAreaElement | null) => void;
+  onFocus: () => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  onPaste: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  onChange: (next: string) => void;
+}) {
+  const localRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = localRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(el.scrollHeight, minRows * 24)}px`;
+  }, [value, minRows]);
+
+  return (
+    <textarea
+      ref={(el) => {
+        localRef.current = el;
+        textareaRef(el);
+      }}
+      aria-label={ariaLabel}
+      className="rte-textarea rte-block-ta"
+      rows={minRows}
+      maxLength={maxLength}
+      value={value}
+      placeholder={placeholder}
+      onFocus={onFocus}
+      onKeyDown={onKeyDown}
+      onPaste={onPaste}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
 
 export default function RichEditor({
   value,
@@ -49,12 +141,22 @@ export default function RichEditor({
   rows?: number;
   maxLength?: number;
 }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const valueRef = useRef(value);
-  useEffect(() => {
-    valueRef.current = value;
-  }, [value]);
+  const player = useFloatingPlayer();
+  const taRefs = useRef<Map<number, HTMLTextAreaElement>>(new Map());
   const mediaFileRef = useRef<HTMLInputElement>(null);
+  const lastSerializedRef = useRef(value);
+  const pendingFocusRef = useRef<{ idx: number; pos: number; end?: number } | null>(null);
+
+  const [blocks, setBlocks] = useState<EditorDocBlock[]>(() => parseEditorDoc(value));
+  const blocksRef = useRef<EditorDocBlock[]>(blocks);
+  const [activeIdx, setActiveIdx] = useState<number>(0);
+  const activeIdxRef = useRef<number>(0);
+  const [selectedMedia, setSelectedMedia] = useState<number | null>(null);
+  const [editingCaption, setEditingCaption] = useState<number | null>(null);
+  const [pending, setPending] = useState<PendingMedia[]>([]);
+  const pendingUrlsRef = useRef<string[]>([]);
+  const tempSeqRef = useRef(0);
+
   const [mode, setMode] = useState<"write" | "split" | "preview">("write");
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
@@ -68,92 +170,284 @@ export default function RichEditor({
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
 
-  function insertBlockAt(snippet: string, pos?: number) {
-    const cur = valueRef.current;
-    const at = pos ?? ref.current?.selectionStart ?? cur.length;
-    const before = cur.slice(0, at);
-    const after = cur.slice(at);
-    const lead =
-      before && !before.endsWith("\n\n")
-        ? before.endsWith("\n")
-          ? "\n"
-          : "\n\n"
-        : "";
-    const trail = after
-      ? after.startsWith("\n\n")
-        ? ""
-        : after.startsWith("\n")
-          ? "\n"
-          : "\n\n"
-      : "\n\n";
-    const next = before + lead + snippet + trail + after;
-    if (next.length > maxLength) {
-      setMediaErr("Entry is too long to insert more content.");
-      return;
+  // Keep refs in sync after commit
+  useEffect(() => {
+    blocksRef.current = blocks;
+  }, [blocks]);
+  useEffect(() => {
+    activeIdxRef.current = activeIdx;
+  }, [activeIdx]);
+
+  // Sync external value changes (switching entries, undo/redo, parent updates)
+  useEffect(() => {
+    if (value !== lastSerializedRef.current) {
+      lastSerializedRef.current = value;
+      const parsed = parseEditorDoc(value);
+      blocksRef.current = parsed;
+      setBlocks(parsed);
+      setSelectedMedia(null);
+      setEditingCaption(null);
     }
-    const cursorPos = before.length + lead.length + snippet.length + trail.length;
-    valueRef.current = next;
-    setUndoStack((s) => [...s.slice(-39), cur]);
-    setRedoStack([]);
-    onChange(next);
-    if (mode === "preview") setMode("write");
+  }, [value]);
+
+  // Revoke any leftover temporary preview URLs on unmount
+  useEffect(() => {
+    const urls = pendingUrlsRef.current;
+    return () => {
+      for (const u of urls) URL.revokeObjectURL(u);
+    };
+  }, []);
+
+  // Apply deferred focus/selection once React paints updated blocks
+  useEffect(() => {
+    const pf = pendingFocusRef.current;
+    if (!pf) return;
+    pendingFocusRef.current = null;
     requestAnimationFrame(() => {
-      if (!ref.current) return;
-      ref.current.focus();
-      ref.current.setSelectionRange(cursorPos, cursorPos);
+      const el = taRefs.current.get(pf.idx);
+      if (!el) return;
+      el.focus();
+      const end = pf.end ?? pf.pos;
+      const clampedStart = Math.min(pf.pos, el.value.length);
+      const clampedEnd = Math.min(end, el.value.length);
+      el.setSelectionRange(clampedStart, clampedEnd);
     });
+  }, [blocks, mode]);
+
+  function commitBlocks(
+    nextBlocks: EditorDocBlock[],
+    recordUndo = true,
+    focus?: { idx: number; pos: number; end?: number },
+  ) {
+    const merged = mergeAdjacentText(nextBlocks);
+    const serialized = serializeEditorDoc(merged);
+    if (serialized.length > maxLength) {
+      setMediaErr("Entry is too long to insert more content.");
+      return false;
+    }
+    const prevSerialized = lastSerializedRef.current;
+    if (recordUndo && serialized !== prevSerialized) {
+      setUndoStack((s) => [...s.slice(-39), prevSerialized]);
+      setRedoStack([]);
+    }
+    lastSerializedRef.current = serialized;
+    blocksRef.current = merged;
+    if (focus) pendingFocusRef.current = focus;
+    setBlocks(merged);
+    onChange(serialized);
+    return true;
   }
 
-  async function uploadInlineFile(file: File, forcedPos?: number) {
+  function findTargetTextIdx(): number {
+    const list = blocksRef.current;
+    const cur = activeIdxRef.current;
+    if (list[cur]?.type === "text") return cur;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].type === "text") return i;
+    }
+    return 0;
+  }
+
+  function insertMediaBlock(
+    mediaBlock: { kind: "image" | "gif" | "video"; alt: string; src: string },
+    targetIdx?: number,
+    cursorPos?: number,
+  ) {
+    const cur = blocksRef.current;
+    const idx =
+      targetIdx !== undefined && cur[targetIdx]?.type === "text"
+        ? targetIdx
+        : selectedMedia !== null
+          ? selectedMedia
+          : findTargetTextIdx();
+
+    const block = cur[idx];
+    const next: EditorDocBlock[] = [];
+    let focusIdx = 0;
+
+    if (block && block.type === "text") {
+      const el = taRefs.current.get(idx);
+      const pos = cursorPos ?? el?.selectionStart ?? block.value.length;
+      const before = block.value.slice(0, pos).replace(/\n+$/, "");
+      const after = block.value.slice(pos).replace(/^\n+/, "");
+
+      next.push(...cur.slice(0, idx));
+      if (before) next.push({ type: "text", value: before });
+      next.push({ type: "media", ...mediaBlock });
+      focusIdx = next.length;
+      next.push({ type: "text", value: after });
+      next.push(...cur.slice(idx + 1));
+    } else {
+      const insertAt = Math.min(idx + 1, cur.length);
+      next.push(...cur.slice(0, insertAt));
+      next.push({ type: "media", ...mediaBlock });
+      focusIdx = next.length;
+      next.push({ type: "text", value: "" });
+      next.push(...cur.slice(insertAt));
+    }
+
+    if (mode === "preview") setMode("write");
+    setSelectedMedia(null);
+    setActiveIdx(focusIdx);
+    commitBlocks(next, true, { idx: focusIdx, pos: 0 });
+  }
+
+  function updateTextBlock(idx: number, nextText: string, selStart?: number, selEnd?: number) {
+    const cur = blocksRef.current;
+    const next = cur.map((b, i) =>
+      i === idx && b.type === "text" ? { type: "text" as const, value: nextText } : b,
+    );
+    commitBlocks(next, true, selStart !== undefined ? { idx, pos: selStart, end: selEnd } : undefined);
+  }
+
+  function removeMediaBlock(idx: number) {
+    const cur = blocksRef.current;
+    if (cur[idx]?.type !== "media") return;
+    const next = cur.filter((_, i) => i !== idx);
+    const merged = mergeAdjacentText(next);
+    const target = Math.max(0, Math.min(idx - 1, merged.length - 1));
+    const focusIdx = merged[target]?.type === "text" ? target : Math.max(0, merged.findIndex((b) => b.type === "text"));
+    const focusPos = merged[focusIdx]?.type === "text" ? merged[focusIdx].value.length : 0;
+    setSelectedMedia(null);
+    setEditingCaption(null);
+    setActiveIdx(focusIdx);
+    commitBlocks(next, true, { idx: focusIdx, pos: focusPos });
+  }
+
+  function moveMediaBlock(idx: number, dir: -1 | 1) {
+    const cur = [...blocksRef.current];
+    const swap = idx + dir;
+    if (swap < 0 || swap >= cur.length || cur[idx]?.type !== "media") return;
+    const [item] = cur.splice(idx, 1);
+    cur.splice(swap, 0, item);
+    setSelectedMedia(swap);
+    commitBlocks(cur, true);
+  }
+
+  function updateMediaCaption(idx: number, alt: string) {
+    const cur = blocksRef.current;
+    const next = cur.map((b, i) =>
+      i === idx && b.type === "media" ? { ...b, alt } : b,
+    );
+    commitBlocks(next, false);
+  }
+
+  function insertTextAboveFirstMedia() {
+    const cur = blocksRef.current;
+    if (cur[0]?.type !== "media") return;
+    const next: EditorDocBlock[] = [{ type: "text", value: "" }, ...cur];
+    setActiveIdx(0);
+    setSelectedMedia(null);
+    commitBlocks(next, false, { idx: 0, pos: 0 });
+  }
+
+  async function uploadInlineFile(file: File, targetIdx?: number, forcedPos?: number) {
     setMediaErr("");
-    const cursor = forcedPos ?? ref.current?.selectionStart ?? valueRef.current.length;
+    const idx =
+      targetIdx !== undefined && blocksRef.current[targetIdx]?.type === "text"
+        ? targetIdx
+        : findTargetTextIdx();
+    const curBlock = blocksRef.current[idx];
+    const el = taRefs.current.get(idx);
+    const cursor =
+      forcedPos ?? el?.selectionStart ?? (curBlock?.type === "text" ? curBlock.value.length : 0);
+
     const cleanAlt = (file.name || "")
       .replace(/\.[^.]+$/, "")
       .replace(/[\[\]()]/g, "")
       .slice(0, 60);
+
+    const isGif = file.type === "image/gif";
+    const isImage = /^image\/(jpe?g|png|webp|avif)$/.test(file.type);
+    const isVideo = /^video\//.test(file.type);
+
+    if (!isGif && !isImage && !isVideo) {
+      setMediaErr("Paste or pick a JPEG, PNG, WebP, GIF, MP4, WebM, or MOV file.");
+      return;
+    }
+
+    const kind: "image" | "gif" | "video" = isGif ? "gif" : isVideo ? "video" : "image";
+    const previewUrl = URL.createObjectURL(file);
+    pendingUrlsRef.current.push(previewUrl);
+    const tempId = `p-${++tempSeqRef.current}`;
+    setPending((p) => [
+      ...p,
+      { id: tempId, afterBlockIdx: idx, kind, previewUrl, label: `Uploading ${kind}…` },
+    ]);
+
     try {
-      if (file.type === "image/gif") {
+      let src = "";
+      if (isGif) {
         if (file.size > 40 * 1024 * 1024) throw Error("GIF must be 40 MB or smaller.");
         setUploading("Uploading GIF…");
-        const id = await sendClip(file, setUploading);
-        insertBlockAt(`![${cleanAlt || "GIF"}](chronos-gif:${id})`, cursor);
-      } else if (/^image\/(jpe?g|png|webp|avif)$/.test(file.type)) {
+        const id = await sendClip(file, (msg) => {
+          setUploading(msg);
+          setPending((p) => p.map((x) => (x.id === tempId ? { ...x, label: msg } : x)));
+        });
+        src = `chronos-gif:${id}`;
+      } else if (isImage) {
         setUploading("Uploading image…");
         const blob = await compress(file);
         const id = await sendPhoto(blob);
-        insertBlockAt(`![${cleanAlt || "Image"}](chronos-photo:${id})`, cursor);
-      } else if (/^video\//.test(file.type)) {
+        src = `chronos-photo:${id}`;
+      } else {
         if (file.size > 40 * 1024 * 1024) throw Error("Video must be 40 MB or smaller.");
         setUploading("Uploading video…");
-        const id = await sendClip(file, setUploading);
-        insertBlockAt(`![${cleanAlt || "Video"}](chronos-video:${id})`, cursor);
-      } else {
-        throw Error("Paste or pick a JPEG, PNG, WebP, GIF, MP4, WebM, or MOV file.");
+        const id = await sendClip(file, (msg) => {
+          setUploading(msg);
+          setPending((p) => p.map((x) => (x.id === tempId ? { ...x, label: msg } : x)));
+        });
+        src = `chronos-video:${id}`;
       }
+      insertMediaBlock(
+        { kind, alt: cleanAlt || (kind === "gif" ? "GIF" : kind === "video" ? "Video" : "Image"), src },
+        idx,
+        cursor,
+      );
       setMediaPop(null);
     } catch (e) {
       setMediaErr((e as Error).message || "Could not upload media. Sign in first.");
     } finally {
+      setPending((p) => p.filter((x) => x.id !== tempId));
+      URL.revokeObjectURL(previewUrl);
+      pendingUrlsRef.current = pendingUrlsRef.current.filter((u) => u !== previewUrl);
       setUploading("");
     }
   }
 
-  function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+  function handlePaste(idx: number, e: React.ClipboardEvent<HTMLTextAreaElement>) {
     const files = Array.from(e.clipboardData?.files || []).filter(
       (f) => f.type.startsWith("image/") || f.type.startsWith("video/"),
     );
     if (files.length > 0) {
       e.preventDefault();
       const pos = e.currentTarget.selectionStart;
-      void uploadInlineFile(files[0], pos);
+      void uploadInlineFile(files[0], idx, pos);
       return;
     }
-    const text = e.clipboardData?.getData("text/plain")?.trim() || "";
-    const mediaKind = text && !text.includes("\n") && !text.includes(" ") ? classifyDirectMediaUrl(text) : null;
+    const rawText = e.clipboardData?.getData("text/plain")?.trim() || "";
+    if (!rawText) return;
+
+    // Pasting markdown media syntax renders directly as an inline picture/GIF/video
+    const mdMedia = parseInlineMediaLine(rawText);
+    if (mdMedia) {
+      e.preventDefault();
+      insertMediaBlock(mdMedia, idx, e.currentTarget.selectionStart);
+      return;
+    }
+
+    // Pasting a direct image/GIF/video URL renders directly as the actual media
+    const mediaKind =
+      !rawText.includes("\n") && !rawText.includes(" ")
+        ? classifyDirectMediaUrl(rawText)
+        : null;
     if (mediaKind) {
       e.preventDefault();
-      const label = mediaKind === "gif" ? "GIF" : mediaKind === "video" ? "Video" : "Image";
-      insertBlockAt(`![${label}](${safeHref(text)})`, e.currentTarget.selectionStart);
+      const href = safeHref(rawText);
+      if (href) {
+        const label = mediaKind === "gif" ? "GIF" : mediaKind === "video" ? "Video" : "Image";
+        insertMediaBlock({ kind: mediaKind, alt: label, src: href }, idx, e.currentTarget.selectionStart);
+      }
     }
   }
 
@@ -170,132 +464,141 @@ export default function RichEditor({
     const href = safeHref(mediaUrl);
     if (!href) return;
     const altClean = mediaAlt.trim().replace(/[\[\]()]/g, "").slice(0, 80);
+    const kind: "image" | "gif" | "video" =
+      mediaPop === "gif"
+        ? "gif"
+        : mediaPop === "video"
+          ? "video"
+          : classifyDirectMediaUrl(href) || "image";
     const fallbackLabel =
-      mediaPop === "gif" ? "GIF" : mediaPop === "video" ? "Video" : "Image";
-    insertBlockAt(`![${altClean || fallbackLabel}](${href})`);
+      kind === "gif" ? "GIF" : kind === "video" ? "Video" : "Image";
+    insertMediaBlock({ kind, alt: altClean || fallbackLabel, src: href });
     setMediaPop(null);
     setMediaUrl("");
     setMediaAlt("");
   }
 
-  function pushValue(next: string, selStart?: number, selEnd?: number) {
-    if (next === value) return;
-    if (next.length > maxLength) return;
-    setUndoStack((s) => [...s.slice(-39), value]);
-    setRedoStack([]);
-    onChange(next);
-    if (selStart !== undefined && ref.current) {
-      requestAnimationFrame(() => {
-        if (!ref.current) return;
-        ref.current.focus();
-        ref.current.setSelectionRange(selStart, selEnd ?? selStart);
-      });
-    }
-  }
-
   function undo() {
     if (!undoStack.length) return;
     const prev = undoStack[undoStack.length - 1];
+    const current = lastSerializedRef.current;
     setUndoStack((s) => s.slice(0, -1));
-    setRedoStack((s) => [...s.slice(-39), value]);
+    setRedoStack((s) => [...s.slice(-39), current]);
+    lastSerializedRef.current = prev;
+    const parsed = parseEditorDoc(prev);
+    blocksRef.current = parsed;
+    setBlocks(parsed);
+    setSelectedMedia(null);
     onChange(prev);
-    requestAnimationFrame(() => ref.current?.focus());
   }
 
   function redo() {
     if (!redoStack.length) return;
     const next = redoStack[redoStack.length - 1];
+    const current = lastSerializedRef.current;
     setRedoStack((s) => s.slice(0, -1));
-    setUndoStack((s) => [...s.slice(-39), value]);
+    setUndoStack((s) => [...s.slice(-39), current]);
+    lastSerializedRef.current = next;
+    const parsed = parseEditorDoc(next);
+    blocksRef.current = parsed;
+    setBlocks(parsed);
+    setSelectedMedia(null);
     onChange(next);
-    requestAnimationFrame(() => ref.current?.focus());
   }
 
   function wrap(marker: string, fallback = "text") {
-    const el = ref.current;
-    if (!el) return;
-    if (mode !== "write") setMode("write");
-    const start = el.selectionStart ?? value.length;
-    const end = el.selectionEnd ?? start;
-    const selected = value.slice(start, end);
-    // Toggle off if already wrapped
-    const before = value.slice(Math.max(0, start - marker.length), start);
-    const after = value.slice(end, end + marker.length);
+    const idx = findTargetTextIdx();
+    const block = blocksRef.current[idx];
+    if (!block || block.type !== "text") return;
+    if (mode === "preview") setMode("write");
+    const el = taRefs.current.get(idx);
+    const text = block.value;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? start;
+    const selected = text.slice(start, end);
+    const before = text.slice(Math.max(0, start - marker.length), start);
+    const after = text.slice(end, end + marker.length);
     if (selected && before === marker && after === marker) {
       const next =
-        value.slice(0, start - marker.length) +
+        text.slice(0, start - marker.length) +
         selected +
-        value.slice(end + marker.length);
-      pushValue(next, start - marker.length, end - marker.length);
+        text.slice(end + marker.length);
+      updateTextBlock(idx, next, start - marker.length, end - marker.length);
       return;
     }
     const inner = selected || fallback;
-    const next =
-      value.slice(0, start) + marker + inner + marker + value.slice(end);
-    pushValue(
-      next,
-      start + marker.length,
-      start + marker.length + inner.length,
-    );
+    const next = text.slice(0, start) + marker + inner + marker + text.slice(end);
+    updateTextBlock(idx, next, start + marker.length, start + marker.length + inner.length);
   }
 
   function prefixLines(prefix: string, numbered = false) {
-    const el = ref.current;
-    if (!el) return;
-    if (mode !== "write") setMode("write");
-    const start = el.selectionStart ?? value.length;
-    const end = el.selectionEnd ?? start;
-    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-    const lineEndRaw = value.indexOf("\n", end);
-    const lineEnd = lineEndRaw === -1 ? value.length : lineEndRaw;
-    const block = value.slice(lineStart, lineEnd);
-    const lines = block.split("\n");
+    const idx = findTargetTextIdx();
+    const block = blocksRef.current[idx];
+    if (!block || block.type !== "text") return;
+    if (mode === "preview") setMode("write");
+    const el = taRefs.current.get(idx);
+    const text = block.value;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? start;
+    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    const lineEndRaw = text.indexOf("\n", end);
+    const lineEnd = lineEndRaw === -1 ? text.length : lineEndRaw;
+    const chunk = text.slice(lineStart, lineEnd);
+    const lines = chunk.split("\n");
     const alreadyAll = lines.every((l) =>
       numbered ? /^\d+\.\s+/.test(l) : l.startsWith(prefix),
     );
-    const nextLines = lines.map((l, idx) => {
+    const nextLines = lines.map((l, i) => {
       if (alreadyAll) {
-        return numbered
-          ? l.replace(/^\d+\.\s+/, "")
-          : l.slice(prefix.length);
+        return numbered ? l.replace(/^\d+\.\s+/, "") : l.slice(prefix.length);
       }
       const cleanLine = l.replace(/^(?:#{1,3}\s+|>\s?|[-*]\s+\[[ xX]\]\s*|[-*•]\s+|\d+\.\s+)/, "");
-      return numbered ? `${idx + 1}. ${cleanLine}` : `${prefix}${cleanLine}`;
+      return numbered ? `${i + 1}. ${cleanLine}` : `${prefix}${cleanLine}`;
     });
     const replaced = nextLines.join("\n");
-    const next = value.slice(0, lineStart) + replaced + value.slice(lineEnd);
-    pushValue(next, lineStart, lineStart + replaced.length);
+    const next = text.slice(0, lineStart) + replaced + text.slice(lineEnd);
+    updateTextBlock(idx, next, lineStart, lineStart + replaced.length);
   }
 
   function insertDivider() {
-    const el = ref.current;
-    const pos = el?.selectionStart ?? value.length;
-    const before = value.slice(0, pos);
-    const after = value.slice(el?.selectionEnd ?? pos);
+    const idx = findTargetTextIdx();
+    const block = blocksRef.current[idx];
+    if (!block || block.type !== "text") return;
+    const el = taRefs.current.get(idx);
+    const text = block.value;
+    const pos = el?.selectionStart ?? text.length;
+    const before = text.slice(0, pos);
+    const after = text.slice(el?.selectionEnd ?? pos);
     const lead = before && !before.endsWith("\n\n") ? (before.endsWith("\n") ? "\n" : "\n\n") : "";
     const trail = after && !after.startsWith("\n") ? "\n\n" : "\n";
     const ins = `${lead}---${trail}`;
-    pushValue(before + ins + after, before.length + ins.length);
+    updateTextBlock(idx, before + ins + after, before.length + ins.length);
   }
 
   function clearFormatting() {
-    const el = ref.current;
-    if (!el) return;
-    const start = el.selectionStart ?? 0;
-    const end = el.selectionEnd ?? start;
+    const idx = findTargetTextIdx();
+    const block = blocksRef.current[idx];
+    if (!block || block.type !== "text") return;
+    const el = taRefs.current.get(idx);
+    const start = el?.selectionStart ?? 0;
+    const end = el?.selectionEnd ?? start;
     if (start === end) return;
-    const stripped = stripRichText(value.slice(start, end));
-    pushValue(
-      value.slice(0, start) + stripped + value.slice(end),
+    const stripped = stripRichText(block.value.slice(start, end));
+    updateTextBlock(
+      idx,
+      block.value.slice(0, start) + stripped + block.value.slice(end),
       start,
       start + stripped.length,
     );
   }
 
   function openLinkPrompt() {
-    const el = ref.current;
+    const idx = findTargetTextIdx();
+    const block = blocksRef.current[idx];
+    const el = taRefs.current.get(idx);
+    const text = block?.type === "text" ? block.value : "";
     const selected = el
-      ? value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)
+      ? text.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)
       : "";
     if (safeHref(selected)) {
       setLinkUrl(selected);
@@ -304,19 +607,37 @@ export default function RichEditor({
       setLinkLabel(selected);
       setLinkUrl("");
     }
+    setMediaPop(null);
     setLinkOpen(true);
   }
 
   function commitLink() {
     const href = safeHref(linkUrl);
     if (!href) return;
-    const el = ref.current;
-    const start = el?.selectionStart ?? value.length;
+    const direct = classifyDirectMediaUrl(href);
+    if (direct && !linkLabel.trim()) {
+      insertMediaBlock({
+        kind: direct,
+        alt: direct === "gif" ? "GIF" : direct === "video" ? "Video" : "Image",
+        src: href,
+      });
+      setLinkOpen(false);
+      setLinkUrl("");
+      setLinkLabel("");
+      return;
+    }
+    const idx = findTargetTextIdx();
+    const block = blocksRef.current[idx];
+    if (!block || block.type !== "text") return;
+    const el = taRefs.current.get(idx);
+    const text = block.value;
+    const start = el?.selectionStart ?? text.length;
     const end = el?.selectionEnd ?? start;
     const label = linkLabel.trim();
     const snippet = label ? `[${label}](${href})` : href;
-    pushValue(
-      value.slice(0, start) + snippet + value.slice(end),
+    updateTextBlock(
+      idx,
+      text.slice(0, start) + snippet + text.slice(end),
       start + snippet.length,
     );
     setLinkOpen(false);
@@ -324,7 +645,7 @@ export default function RichEditor({
     setLinkLabel("");
   }
 
-  function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+  function onKeyDown(idx: number, e: React.KeyboardEvent<HTMLTextAreaElement>) {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "b") {
       e.preventDefault();
@@ -367,13 +688,26 @@ export default function RichEditor({
       return;
     }
 
+    const el = e.currentTarget;
+    const text = el.value;
+    const pos = el.selectionStart;
+
+    // Backspace at very start selects the media block above so user can easily remove it
+    if (e.key === "Backspace" && pos === 0 && el.selectionEnd === 0 && idx > 0) {
+      const prev = blocksRef.current[idx - 1];
+      if (prev?.type === "media") {
+        e.preventDefault();
+        setSelectedMedia(idx - 1);
+        el.blur();
+        return;
+      }
+    }
+
     // Smart Enter continuation for lists, checklists, quotes
     if (e.key === "Enter" && !e.shiftKey && !mod) {
-      const el = e.currentTarget;
-      const pos = el.selectionStart;
       if (pos !== el.selectionEnd) return;
-      const lineStart = value.lastIndexOf("\n", pos - 1) + 1;
-      const line = value.slice(lineStart, pos);
+      const lineStart = text.lastIndexOf("\n", pos - 1) + 1;
+      const line = text.slice(lineStart, pos);
 
       const check = /^([-*]\s+\[[ xX]\]\s+)(.*)$/.exec(line);
       const bullet = /^([-*•]\s+)(.*)$/.exec(line);
@@ -384,38 +718,280 @@ export default function RichEditor({
       if (match) {
         e.preventDefault();
         if (!match[2].trim()) {
-          // Exit list on empty item
-          const next = value.slice(0, lineStart) + value.slice(pos);
-          pushValue(next, lineStart);
+          updateTextBlock(idx, text.slice(0, lineStart) + text.slice(pos), lineStart);
         } else {
           const nextPrefix = check ? "- [ ] " : match[1];
           const ins = "\n" + nextPrefix;
-          pushValue(
-            value.slice(0, pos) + ins + value.slice(pos),
-            pos + ins.length,
-          );
+          updateTextBlock(idx, text.slice(0, pos) + ins + text.slice(pos), pos + ins.length);
         }
         return;
       }
       if (num) {
         e.preventDefault();
         if (!num[3].trim()) {
-          const next = value.slice(0, lineStart) + value.slice(pos);
-          pushValue(next, lineStart);
+          updateTextBlock(idx, text.slice(0, lineStart) + text.slice(pos), lineStart);
         } else {
           const ins = `\n${Number(num[1]) + 1}. `;
-          pushValue(
-            value.slice(0, pos) + ins + value.slice(pos),
-            pos + ins.length,
-          );
+          updateTextBlock(idx, text.slice(0, pos) + ins + text.slice(pos), pos + ins.length);
         }
+      }
+    }
+  }
+
+  function handleCanvasClick(e: React.MouseEvent<HTMLDivElement>) {
+    if (e.target !== e.currentTarget) return;
+    setSelectedMedia(null);
+    const lastTextIdx = (() => {
+      for (let i = blocksRef.current.length - 1; i >= 0; i--) {
+        if (blocksRef.current[i].type === "text") return i;
+      }
+      return -1;
+    })();
+    if (lastTextIdx >= 0) {
+      const el = taRefs.current.get(lastTextIdx);
+      if (el) {
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
       }
     }
   }
 
   const plain = stripRichText(value);
   const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
+  const mediaCount = blocks.filter((b) => b.type === "media").length;
   const readMin = Math.max(1, Math.round(words / 200));
+
+  const lastTextIndex = (() => {
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      if (blocks[i].type === "text") return i;
+    }
+    return 0;
+  })();
+
+  const editorCanvas = (
+    <div
+      className="rte-doc-canvas"
+      onClick={handleCanvasClick}
+      onKeyDown={(e) => {
+        if (
+          selectedMedia !== null &&
+          (e.key === "Backspace" || e.key === "Delete") &&
+          document.activeElement?.tagName !== "INPUT" &&
+          document.activeElement?.tagName !== "TEXTAREA"
+        ) {
+          e.preventDefault();
+          removeMediaBlock(selectedMedia);
+        } else if (e.key === "Escape" && selectedMedia !== null) {
+          setSelectedMedia(null);
+          setEditingCaption(null);
+        }
+      }}
+    >
+      {blocks[0]?.type === "media" && (
+        <button
+          type="button"
+          className="rte-write-above"
+          onClick={(e) => {
+            e.stopPropagation();
+            insertTextAboveFirstMedia();
+          }}
+        >
+          + Add text above
+        </button>
+      )}
+
+      {blocks.map((block, bi) => {
+        const blockPending = pending.filter((p) => p.afterBlockIdx === bi);
+        if (block.type === "text") {
+          const isOnly = blocks.length === 1;
+          const isLast = bi === lastTextIndex;
+          const ph = isOnly
+            ? placeholder
+            : isLast
+              ? "Continue writing…"
+              : "Write here…";
+          return (
+            <div key={`t-${bi}`} className="rte-doc-text-slot">
+              <AutoTextarea
+                value={block.value}
+                placeholder={ph}
+                ariaLabel={isOnly ? ariaLabel : `${ariaLabel} section ${bi + 1}`}
+                maxLength={maxLength}
+                minRows={isOnly ? rows : isLast ? 3 : 1}
+                textareaRef={(el) => {
+                  if (el) taRefs.current.set(bi, el);
+                  else taRefs.current.delete(bi);
+                }}
+                onFocus={() => {
+                  setActiveIdx(bi);
+                  setSelectedMedia(null);
+                }}
+                onKeyDown={(e) => onKeyDown(bi, e)}
+                onPaste={(e) => handlePaste(bi, e)}
+                onChange={(nextText) => updateTextBlock(bi, nextText)}
+              />
+              {blockPending.map((pm) => (
+                <div key={pm.id} className="rte-inline-media is-uploading">
+                  {pm.kind === "video" ? (
+                    <video src={pm.previewUrl} muted playsInline className="rte-inline-vid" />
+                  ) : (
+                    <img src={pm.previewUrl} alt="Uploading preview" className="rte-inline-img" />
+                  )}
+                  <span className="rte-upload-badge">{pm.label}</span>
+                </div>
+              ))}
+            </div>
+          );
+        }
+
+        const resolved = resolveMediaSrc(block.src);
+        const isSel = selectedMedia === bi;
+        const canUp = bi > 0;
+        const canDown = bi < blocks.length - 1;
+        const showCustomCap =
+          block.alt && !/^(image|gif|photo|pic|media|video)$/i.test(block.alt);
+
+        return (
+          <div key={`m-${bi}-${block.src}`}>
+            <figure
+              className={
+                "rte-inline-media" +
+                (isSel ? " is-selected" : "") +
+                (block.kind === "video" ? " is-video" : "")
+              }
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedMedia(isSel ? null : bi);
+              }}
+            >
+              <div className="rte-media-actions" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  title="Move up"
+                  aria-label="Move media up"
+                  disabled={!canUp}
+                  onClick={() => moveMediaBlock(bi, -1)}
+                >
+                  <ArrowUp size={13} />
+                </button>
+                <button
+                  type="button"
+                  title="Move down"
+                  aria-label="Move media down"
+                  disabled={!canDown}
+                  onClick={() => moveMediaBlock(bi, 1)}
+                >
+                  <ArrowDown size={13} />
+                </button>
+                <button
+                  type="button"
+                  title="Edit caption"
+                  aria-label="Edit caption"
+                  onClick={() => {
+                    setSelectedMedia(bi);
+                    setEditingCaption(editingCaption === bi ? null : bi);
+                  }}
+                >
+                  <Type size={13} />
+                </button>
+                {block.kind === "video" && resolved && (
+                  <button
+                    type="button"
+                    title="Open in floating player"
+                    aria-label="Float video"
+                    onClick={() =>
+                      player.play({
+                        id: "inline:" + block.src,
+                        kind: "video",
+                        mode: "video",
+                        src: resolved,
+                        title: block.alt || "Video",
+                        externalUrl: resolved.startsWith("http") ? resolved : undefined,
+                      })
+                    }
+                  >
+                    <PictureInPicture2 size={13} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  title="Remove"
+                  aria-label="Remove media"
+                  className="danger"
+                  onClick={() => removeMediaBlock(bi)}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+
+              {block.kind === "video" ? (
+                <video
+                  controls
+                  playsInline
+                  preload="metadata"
+                  src={resolved}
+                  className="rte-inline-vid"
+                />
+              ) : (
+                <>
+                  <img
+                    src={resolved}
+                    alt={block.alt}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="rte-inline-img"
+                  />
+                  {block.kind === "gif" && (
+                    <span className="rte-gif-badge">GIF</span>
+                  )}
+                </>
+              )}
+
+              {editingCaption === bi ? (
+                <input
+                  type="text"
+                  autoFocus
+                  className="rte-inline-cap-input"
+                  placeholder="Write a caption (optional)…"
+                  value={
+                    /^(image|gif|photo|pic|media|video)$/i.test(block.alt)
+                      ? ""
+                      : block.alt
+                  }
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => updateMediaCaption(bi, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === "Escape") {
+                      e.preventDefault();
+                      setEditingCaption(null);
+                    }
+                  }}
+                  onBlur={() => setEditingCaption(null)}
+                />
+              ) : (
+                showCustomCap && (
+                  <figcaption className="rte-inline-cap">{block.alt}</figcaption>
+                )
+              )}
+            </figure>
+
+            {blockPending.map((pm) => (
+              <div key={pm.id} className="rte-inline-media is-uploading">
+                {pm.kind === "video" ? (
+                  <video src={pm.previewUrl} muted playsInline className="rte-inline-vid" />
+                ) : (
+                  <img src={pm.previewUrl} alt="Uploading preview" className="rte-inline-img" />
+                )}
+                <span className="rte-upload-badge">{pm.label}</span>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div
@@ -773,28 +1349,13 @@ export default function RichEditor({
 
       {mode === "split" ? (
         <div className="rte-split-pane">
-          <textarea
-            ref={ref}
-            aria-label={ariaLabel}
-            className="rte-textarea"
-            rows={rows}
-            maxLength={maxLength}
-            value={value}
-            placeholder={placeholder}
-            onKeyDown={onKeyDown}
-            onPaste={handlePaste}
-            onChange={(e) => {
-              setUndoStack((s) => [...s.slice(-39), value]);
-              setRedoStack([]);
-              onChange(e.target.value);
-            }}
-          />
+          {editorCanvas}
           <div className="rte-preview-pane rte-split-preview">
             {value.trim() ? (
               <RichText
                 content={value}
                 onToggleCheck={(lineIdx) =>
-                  pushValue(toggleChecklistLine(value, lineIdx))
+                  onChange(toggleChecklistLine(value, lineIdx))
                 }
               />
             ) : (
@@ -805,29 +1366,14 @@ export default function RichEditor({
           </div>
         </div>
       ) : mode === "write" ? (
-        <textarea
-          ref={ref}
-          aria-label={ariaLabel}
-          className="rte-textarea"
-          rows={rows}
-          maxLength={maxLength}
-          value={value}
-          placeholder={placeholder}
-          onKeyDown={onKeyDown}
-          onPaste={handlePaste}
-          onChange={(e) => {
-            setUndoStack((s) => [...s.slice(-39), value]);
-            setRedoStack([]);
-            onChange(e.target.value);
-          }}
-        />
+        editorCanvas
       ) : (
         <div className="rte-preview-pane">
           {value.trim() ? (
             <RichText
               content={value}
               onToggleCheck={(lineIdx) =>
-                pushValue(toggleChecklistLine(value, lineIdx))
+                onChange(toggleChecklistLine(value, lineIdx))
               }
             />
           ) : (
@@ -838,10 +1384,13 @@ export default function RichEditor({
 
       <div className="rte-foot">
         <span>
-          {words} {words === 1 ? "word" : "words"} · {value.length.toLocaleString()} chars
+          {words} {words === 1 ? "word" : "words"}
+          {mediaCount > 0 ? ` · ${mediaCount} ${mediaCount === 1 ? "media" : "media items"}` : ""}
+          {" · "}
+          {value.length.toLocaleString()} chars
           {words >= 40 ? ` · ${readMin} min read` : ""}
         </span>
-        <span className="rte-hints">Paste/drop images, GIFs &amp; videos inline · Ctrl+B bold · Ctrl+K link</span>
+        <span className="rte-hints">Paste/drop images, GIFs &amp; videos directly inline · Ctrl+B bold · Ctrl+K link</span>
       </div>
     </div>
   );
