@@ -363,6 +363,7 @@ export default function Studio() {
     search("");
     setSearchOpen(false);
     read(null);
+    edit(null);
     dialog("");
     window.scrollTo(0, 0);
     if (location.hash !== "#" + hash(p))
