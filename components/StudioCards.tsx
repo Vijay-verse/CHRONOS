@@ -32,9 +32,17 @@ import {
   format,
 } from "@/lib/studio";
 import { extractLinks, stripRichText } from "@/lib/rich-text";
+import {
+  formatLabel,
+  getNoteFormat,
+  noteStyleClass,
+  safeParseTable,
+  safeParseTree,
+} from "@/lib/note-types";
 import Modal from "./Modal";
 import RichText from "./RichText";
 import LinkPreview from "./LinkPreview";
+import NoteTree from "./NoteTree";
 import { papers } from "./StudioEditor";
 export const symbols = {
   Note: StickyNote,
@@ -103,6 +111,10 @@ export function Tile({ entry: e, open, favorite, disabled }: Props) {
         <span className="type-tag">
           <Icon size={15} />
           {video ? "Video" : music ? "Music" : k}
+          {(k === "Note" || k === "Journal") && getNoteFormat(d) !== "standard" && (
+            <span className="note-chip-badge">{formatLabel(getNoteFormat(d))}</span>
+          )}
+          {d.NoteBadge && <span className="note-chip-badge">{d.NoteBadge}</span>}
         </span>
         {music && (
           <span className="disc-art">
@@ -259,9 +271,97 @@ export function Reader({
           </>
         ) : (
           <>
-            <h2>{e.title}</h2>
-            {e.content && e.content !== e.title && (
-              <RichText content={e.content} />
+            <h2>
+              {e.title}
+              {d.NoteBadge && (
+                <span className="note-chip-badge">{d.NoteBadge}</span>
+              )}
+            </h2>
+            {(k === "Note" || k === "Journal") && getNoteFormat(d) === "tree" ? (
+              <div className={noteStyleClass(d)}>
+                <NoteTree nodes={safeParseTree(d.TreeData)} readOnly />
+              </div>
+            ) : (k === "Note" || k === "Journal") &&
+              getNoteFormat(d) === "cornell" ? (
+              <div className={"nfmt-cornell " + noteStyleClass(d)}>
+                <div className="nfmt-cornell-top">
+                  <div className="nfmt-zone cues">
+                    <span>Cues & questions</span>
+                    <RichText content={d.CornellCues || "—"} />
+                  </div>
+                  <div className="nfmt-zone notes">
+                    <span>Main notes</span>
+                    <RichText content={e.content || "—"} />
+                  </div>
+                </div>
+                {d.CornellSummary && (
+                  <div className="nfmt-zone summary">
+                    <span>Summary & takeaway</span>
+                    <RichText content={d.CornellSummary} />
+                  </div>
+                )}
+              </div>
+            ) : (k === "Note" || k === "Journal") &&
+              getNoteFormat(d) === "columns" ? (
+              <div className={"nfmt-twocol " + noteStyleClass(d)}>
+                <div className="nfmt-col">
+                  <strong className="nfmt-col-title">
+                    {d.ColLeftTitle || "Left"}
+                  </strong>
+                  <RichText content={e.content || "—"} />
+                </div>
+                <div className="nfmt-col">
+                  <strong className="nfmt-col-title">
+                    {d.ColRightTitle || "Right"}
+                  </strong>
+                  <RichText content={d.ColRight || "—"} />
+                </div>
+              </div>
+            ) : (k === "Note" || k === "Journal") &&
+              getNoteFormat(d) === "table" ? (
+              <div className={"nfmt-table-scroll " + noteStyleClass(d)}>
+                {(() => {
+                  const tbl = safeParseTable(d.TableData);
+                  return (
+                    <table className="nfmt-read-table">
+                      <thead>
+                        <tr>
+                          {tbl.headers.map((h, i) => (
+                            <th key={i}>{h || `Column ${i + 1}`}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tbl.rows.map((row, ri) => (
+                          <tr key={ri}>
+                            {row.map((cell, ci) => (
+                              <td key={ci}>{cell}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  );
+                })()}
+              </div>
+            ) : (
+              e.content &&
+              e.content !== e.title && (
+                <div
+                  className={
+                    (k === "Note" || k === "Journal") &&
+                    (d.NotePattern ||
+                      d.NoteFont ||
+                      d.NoteSize ||
+                      d.NoteSpacing ||
+                      d.NoteAlign)
+                      ? `nstyle-reader-box ${noteStyleClass(d)}`
+                      : ""
+                  }
+                >
+                  <RichText content={e.content} />
+                </div>
+              )
             )}
           </>
         )}

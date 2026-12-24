@@ -90,6 +90,7 @@ import "./universe.css";
 import "./studio.css";
 import "./dashboard.css";
 import "./editor.css";
+import "./notes.css";
 import "./notifications.css";
 import "./reading.css";
 import BookReader, { Shelf } from "@/components/BookReader";

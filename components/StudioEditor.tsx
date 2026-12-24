@@ -13,6 +13,15 @@ import {
   Video,
   Quote,
   Bell,
+  ChevronDown,
+  ChevronUp,
+  Columns2,
+  FileText,
+  GitFork,
+  ListChecks,
+  LayoutPanelLeft,
+  SlidersHorizontal,
+  Table2,
 } from "lucide-react";
 import { type Entity, clean } from "@/lib/model";
 import { call } from "@/lib/account";
@@ -34,9 +43,35 @@ import {
   type Kind,
 } from "@/lib/studio";
 import { extractLinks, stripRichText } from "@/lib/rich-text";
+import {
+  NOTE_ALIGNS,
+  NOTE_BADGES,
+  NOTE_FONTS,
+  NOTE_FORMATS,
+  NOTE_PATTERNS,
+  NOTE_SIZES,
+  NOTE_SPACINGS,
+  type NoteFormat,
+  defaultTable,
+  defaultTree,
+  getNoteFormat,
+  noteStyleClass,
+  safeParseTable,
+  safeParseTree,
+  serializeTree,
+  tableToPlainText,
+  treeToOutlineText,
+} from "@/lib/note-types";
 import Modal from "./Modal";
 import RichEditor from "./RichEditor";
 import LinkPreview from "./LinkPreview";
+import NoteTree from "./NoteTree";
+import {
+  ChecklistNoteEditor,
+  CornellEditor,
+  TableNoteEditor,
+  TwoColEditor,
+} from "./NoteStructuredEditors";
 type Item = { url: string; id?: string; blob?: Blob; name?: string };
 type Props = {
   entry: Entity;
@@ -70,7 +105,10 @@ export function StudioEditor({ entry, close, done }: Props) {
     isGoal = k === "Goal",
     isQ = k === "Quote",
     isJ = k === "Journal",
+    isNoteOrJ = k === "Note" || k === "Journal",
+    noteFormat = isNoteOrJ ? getNoteFormat(d) : "standard",
     hasClip = !!clipURL;
+  const [styleOpen, setStyleOpen] = useState(false);
   const [steps, changeSteps] = useState(
     (d.Steps || "")
       .split("\n")
@@ -240,8 +278,15 @@ export function StudioEditor({ entry, close, done }: Props) {
         if (isJ && !modules.includes("Mirror")) modules.push("Mirror");
         if (k === "Memory" && !modules.includes("Archive"))
           modules.push("Archive");
+        const baseContent =
+          isNoteOrJ && noteFormat === "tree"
+            ? treeToOutlineText(safeParseTree(d.TreeData))
+            : isNoteOrJ && noteFormat === "table"
+              ? tableToPlainText(safeParseTable(d.TableData))
+              : r.content;
         const record = clean({
           ...r,
+          content: baseContent,
           details,
           modules,
           title: title.slice(0, 240),
@@ -386,22 +431,265 @@ export function StudioEditor({ entry, close, done }: Props) {
               value={r.title}
               onChange={(e) => edit({ title: e.target.value })}
             />
-            <RichEditor
-              ariaLabel={isQ ? "Quote" : "Content"}
-              rows={isJ ? 7 : 5}
-              value={r.content}
-              maxLength={64000}
-              placeholder={
-                isQ
-                  ? "Words that keep you going…"
-                  : isJ
-                    ? "What do you want to remember about today?"
-                    : isGoal
-                      ? "Why it matters, or how you’ll get there…"
-                      : "Write something… paste any link to preview it"
-              }
-              onChange={(next) => edit({ content: next })}
-            />
+            {isNoteOrJ && (
+              <>
+                <div className="nfmt-picker" role="group" aria-label="Note type">
+                  {NOTE_FORMATS.map((f) => {
+                    const Icon =
+                      f.id === "tree"
+                        ? GitFork
+                        : f.id === "checklist"
+                          ? ListChecks
+                          : f.id === "cornell"
+                            ? LayoutPanelLeft
+                            : f.id === "columns"
+                              ? Columns2
+                              : f.id === "table"
+                                ? Table2
+                                : FileText;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        aria-pressed={noteFormat === f.id}
+                        title={f.hint}
+                        onClick={() => {
+                          set((x) => {
+                            const nextDetails: Record<string, string> = {
+                              ...x.details,
+                              NoteFormat: f.id,
+                            };
+                            if (f.id === "tree" && !nextDetails.TreeData) {
+                              nextDetails.TreeData = serializeTree(defaultTree());
+                            } else if (f.id === "table" && !nextDetails.TableData) {
+                              nextDetails.TableData = JSON.stringify(defaultTable());
+                            } else if (f.id === "columns") {
+                              if (!nextDetails.ColLeftTitle) nextDetails.ColLeftTitle = "Pros";
+                              if (!nextDetails.ColRightTitle) nextDetails.ColRightTitle = "Cons";
+                            }
+                            return { ...x, details: nextDetails };
+                          });
+                        }}
+                      >
+                        <Icon size={15} />
+                        <span>{f.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="nstyle-panel">
+                  <button
+                    type="button"
+                    className="nstyle-toggle"
+                    aria-expanded={styleOpen}
+                    onClick={() => setStyleOpen((v) => !v)}
+                  >
+                    <span>
+                      <SlidersHorizontal size={14} /> Note style & options
+                    </span>
+                    {styleOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                  </button>
+                  {styleOpen && (
+                    <div className="nstyle-body">
+                      <div className="nstyle-row">
+                        <span>Font</span>
+                        <div className="nstyle-chips">
+                          {NOTE_FONTS.map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              aria-pressed={(d.NoteFont || "sans") === f.id}
+                              onClick={() => detail("NoteFont", f.id)}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="nstyle-row">
+                        <span>Size</span>
+                        <div className="nstyle-chips">
+                          {NOTE_SIZES.map((sz) => (
+                            <button
+                              key={sz.id}
+                              type="button"
+                              aria-pressed={(d.NoteSize || "md") === sz.id}
+                              onClick={() => detail("NoteSize", sz.id)}
+                            >
+                              {sz.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="nstyle-row">
+                        <span>Spacing</span>
+                        <div className="nstyle-chips">
+                          {NOTE_SPACINGS.map((sp) => (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              aria-pressed={(d.NoteSpacing || "normal") === sp.id}
+                              onClick={() => detail("NoteSpacing", sp.id)}
+                            >
+                              {sp.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="nstyle-row">
+                        <span>Align</span>
+                        <div className="nstyle-chips">
+                          {NOTE_ALIGNS.map((al) => (
+                            <button
+                              key={al}
+                              type="button"
+                              aria-pressed={(d.NoteAlign || "left") === al}
+                              onClick={() => detail("NoteAlign", al)}
+                            >
+                              {al[0].toUpperCase() + al.slice(1)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="nstyle-row">
+                        <span>Paper</span>
+                        <div className="nstyle-chips">
+                          {NOTE_PATTERNS.map((pt) => (
+                            <button
+                              key={pt.id}
+                              type="button"
+                              aria-pressed={(d.NotePattern || "plain") === pt.id}
+                              onClick={() => detail("NotePattern", pt.id)}
+                            >
+                              {pt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="nstyle-row">
+                        <span>Label</span>
+                        <select
+                          className="nstyle-badge-sel"
+                          value={d.NoteBadge || ""}
+                          aria-label="Note label badge"
+                          onChange={(e) => detail("NoteBadge", e.target.value)}
+                        >
+                          {NOTE_BADGES.map((b) => (
+                            <option key={b || "none"} value={b}>
+                              {b || "None"}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            <div className={isNoteOrJ ? noteStyleClass(d) : ""}>
+              {isNoteOrJ && (noteFormat as NoteFormat) === "tree" ? (
+                <NoteTree
+                  nodes={safeParseTree(d.TreeData)}
+                  onChange={(next) =>
+                    set((x) => ({
+                      ...x,
+                      content: treeToOutlineText(next),
+                      details: {
+                        ...x.details,
+                        NoteFormat: "tree",
+                        TreeData: serializeTree(next),
+                      },
+                    }))
+                  }
+                />
+              ) : isNoteOrJ && (noteFormat as NoteFormat) === "checklist" ? (
+                <ChecklistNoteEditor
+                  value={r.content}
+                  onChange={(next) => edit({ content: next })}
+                />
+              ) : isNoteOrJ && (noteFormat as NoteFormat) === "cornell" ? (
+                <CornellEditor
+                  cues={d.CornellCues || ""}
+                  notes={r.content}
+                  summary={d.CornellSummary || ""}
+                  onChange={(patch) =>
+                    set((x) => ({
+                      ...x,
+                      content: patch.notes !== undefined ? patch.notes : x.content,
+                      details: {
+                        ...x.details,
+                        ...(patch.cues !== undefined
+                          ? { CornellCues: patch.cues }
+                          : {}),
+                        ...(patch.summary !== undefined
+                          ? { CornellSummary: patch.summary }
+                          : {}),
+                      },
+                    }))
+                  }
+                />
+              ) : isNoteOrJ && (noteFormat as NoteFormat) === "columns" ? (
+                <TwoColEditor
+                  leftTitle={d.ColLeftTitle ?? "Pros"}
+                  rightTitle={d.ColRightTitle ?? "Cons"}
+                  leftBody={r.content}
+                  rightBody={d.ColRight || ""}
+                  onChange={(patch) =>
+                    set((x) => ({
+                      ...x,
+                      content:
+                        patch.leftBody !== undefined ? patch.leftBody : x.content,
+                      details: {
+                        ...x.details,
+                        ...(patch.leftTitle !== undefined
+                          ? { ColLeftTitle: patch.leftTitle }
+                          : {}),
+                        ...(patch.rightTitle !== undefined
+                          ? { ColRightTitle: patch.rightTitle }
+                          : {}),
+                        ...(patch.rightBody !== undefined
+                          ? { ColRight: patch.rightBody }
+                          : {}),
+                      },
+                    }))
+                  }
+                />
+              ) : isNoteOrJ && (noteFormat as NoteFormat) === "table" ? (
+                <TableNoteEditor
+                  raw={d.TableData}
+                  onChange={(serialized) =>
+                    set((x) => ({
+                      ...x,
+                      content: tableToPlainText(safeParseTable(serialized)),
+                      details: {
+                        ...x.details,
+                        NoteFormat: "table",
+                        TableData: serialized,
+                      },
+                    }))
+                  }
+                />
+              ) : (
+                <RichEditor
+                  ariaLabel={isQ ? "Quote" : "Content"}
+                  rows={isJ ? 7 : 5}
+                  value={r.content}
+                  maxLength={64000}
+                  placeholder={
+                    isQ
+                      ? "Words that keep you going…"
+                      : isJ
+                        ? "What do you want to remember about today?"
+                        : isGoal
+                          ? "Why it matters, or how you’ll get there…"
+                          : "Write something… paste any link to preview it"
+                  }
+                  onChange={(next) => edit({ content: next })}
+                />
+              )}
+            </div>
             {(() => {
               const inlineUrls = extractLinks(r.content, 3).filter(
                 (u) => u !== r.source.trim(),
