@@ -22,6 +22,7 @@ import {
   LayoutPanelLeft,
   SlidersHorizontal,
   Table2,
+  ArrowLeft,
 } from "lucide-react";
 import { type Entity, clean } from "@/lib/model";
 import { call } from "@/lib/account";
@@ -345,47 +346,123 @@ export function StudioEditor({ entry, close, done }: Props) {
     }));
   }
   const video = clip ? clip.type.startsWith("video") : d.MediaType === "Video";
-  return (
-    <Modal
-      title={
-        entry.revision
-          ? "Edit entry"
-          : isQ
-            ? "Add motivation"
-            : isGoal
-              ? "New goal"
-              : isJ
-                ? "Journal entry"
-                : "Add to collection"
-      }
-      wide
-      onClose={requestClose}
-    >
-      {warn ? (
-        <div className="form-stack">
-          <p>
-            {warn === "delete"
-              ? "Permanently delete this entry, its attachments and revision history?"
-              : "Discard the changes you’ve made?"}
-          </p>
-          <button
-            className="action danger"
-            onClick={() => (warn === "delete" ? save("delete") : close())}
-          >
-            {warn === "delete" ? "Delete permanently" : "Discard changes"}
-          </button>
-          <button className="action" onClick={() => confirm("")}>
-            Keep editing
-          </button>
-        </div>
-      ) : (
+  const fullPage = isNoteOrJ;
+  const writerTitle = entry.revision
+    ? isJ
+      ? "Edit journal"
+      : "Edit note"
+    : isQ
+      ? "Add motivation"
+      : isGoal
+        ? "New goal"
+        : isJ
+          ? "Journal entry"
+          : "New note";
+
+  useEffect(() => {
+    if (!fullPage) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") requestClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  });
+
+  const confirmPane = (
+    <div className="form-stack fw-confirm">
+      <p>
+        {warn === "delete"
+          ? "Permanently delete this entry, its attachments and revision history?"
+          : "Discard the changes you’ve made?"}
+      </p>
+      <button
+        type="button"
+        className="action danger"
+        onClick={() => (warn === "delete" ? save("delete") : close())}
+      >
+        {warn === "delete" ? "Delete permanently" : "Discard changes"}
+      </button>
+      <button type="button" className="action" onClick={() => confirm("")}>
+        Keep editing
+      </button>
+    </div>
+  );
+
+  const formBody = (
         <form
-          className="composer"
+          className={fullPage ? "composer fw-composer" : "composer"}
           onSubmit={(e) => {
             e.preventDefault();
             save();
           }}
         >
+          {fullPage && (
+            <header className="fw-topbar">
+              <div className="fw-topbar-left">
+                <button
+                  type="button"
+                  className="fw-back"
+                  onClick={requestClose}
+                  disabled={!!busy}
+                >
+                  <ArrowLeft size={16} />
+                  <span>Back</span>
+                </button>
+                <span className="fw-topbar-label">{writerTitle}</span>
+              </div>
+              <div className="fw-topbar-right">
+                {entry.revision !== 0 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Delete"
+                      className="action danger fw-icon-btn"
+                      onClick={() => confirm("delete")}
+                      disabled={!!busy}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="action fw-sec-btn"
+                      onClick={() => save("archive")}
+                      disabled={!!busy}
+                    >
+                      {entry.archived ? (
+                        <RotateCcw size={15} />
+                      ) : (
+                        <Archive size={15} />
+                      )}
+                      <span>{entry.archived ? "Restore" : "Archive"}</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="action fw-sec-btn"
+                  onClick={requestClose}
+                  disabled={!!busy}
+                >
+                  Discard
+                </button>
+                <button className="action fill fw-save-btn" disabled={!!busy}>
+                  <Check size={16} />
+                  <span>{busy || "Save"}</span>
+                </button>
+              </div>
+            </header>
+          )}
+          <div className={fullPage ? "fw-sheet" : ""}>
+          {fullPage && error && (
+            <p role="alert" className="notice">
+              {error}
+            </p>
+          )}
           <fieldset disabled={!!busy}>
             <div className="split">
               <label>
@@ -1017,47 +1094,73 @@ export function StudioEditor({ entry, close, done }: Props) {
               )}
             </div>
           </fieldset>
-          <div className="sticky-actions">
-            {error && (
-              <p role="alert" className="notice">
-                {error}
-              </p>
-            )}
-            <div className="row-actions">
-              {entry.revision !== 0 && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Delete"
-                    className="action danger"
-                    onClick={() => confirm("delete")}
-                    disabled={!!busy}
-                  >
-                    <Trash2 size={17} />
-                  </button>
-                  <button
-                    type="button"
-                    className="action"
-                    onClick={() => save("archive")}
-                    disabled={!!busy}
-                  >
-                    {entry.archived ? (
-                      <RotateCcw size={17} />
-                    ) : (
-                      <Archive size={17} />
-                    )}
-                    {entry.archived ? "Restore" : "Archive"}
-                  </button>
-                </>
+          {!fullPage && (
+            <div className="sticky-actions">
+              {error && (
+                <p role="alert" className="notice">
+                  {error}
+                </p>
               )}
-              <button className="action fill" disabled={!!busy}>
-                <Check size={17} />
-                {busy || "Save entry"}
-              </button>
+              <div className="row-actions">
+                {entry.revision !== 0 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Delete"
+                      className="action danger"
+                      onClick={() => confirm("delete")}
+                      disabled={!!busy}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                    <button
+                      type="button"
+                      className="action"
+                      onClick={() => save("archive")}
+                      disabled={!!busy}
+                    >
+                      {entry.archived ? (
+                        <RotateCcw size={17} />
+                      ) : (
+                        <Archive size={17} />
+                      )}
+                      {entry.archived ? "Restore" : "Archive"}
+                    </button>
+                  </>
+                )}
+                <button className="action fill" disabled={!!busy}>
+                  <Check size={17} />
+                  {busy || "Save entry"}
+                </button>
+              </div>
             </div>
+          )}
           </div>
         </form>
-      )}
+  );
+
+  if (fullPage) {
+    return (
+      <div
+        className="fw-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-label={writerTitle}
+      >
+        {warn ? (
+          <div className="fw-confirm-wrap">
+            <div className="fw-confirm-card">{confirmPane}</div>
+          </div>
+        ) : (
+          formBody
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <Modal title={writerTitle} wide onClose={requestClose}>
+      {warn ? confirmPane : formBody}
     </Modal>
   );
 }

@@ -718,3 +718,178 @@
     display: none;
   }
 }
+
+/* Full-tab writing workspace for Notes & Journal */
+.fw-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: var(--base);
+  color: var(--ink);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.fw-composer {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  gap: 0 !important;
+}
+.fw-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px clamp(16px, 4vw, 44px);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--base) 86%, transparent);
+  backdrop-filter: blur(18px);
+}
+.fw-topbar-left,
+.fw-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fw-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.fw-back:hover:not(:disabled) {
+  background: var(--tag);
+}
+.fw-topbar-label {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+.fw-sec-btn,
+.fw-save-btn {
+  min-height: 36px !important;
+  padding: 7px 14px !important;
+  font-size: 13px !important;
+}
+.fw-icon-btn {
+  min-height: 36px !important;
+  width: 36px;
+  padding: 0 !important;
+}
+.fw-sheet {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: clamp(24px, 4vw, 46px) clamp(18px, 4.5vw, 56px) 120px;
+  display: grid;
+  gap: 18px;
+  flex: 1;
+}
+.fw-sheet fieldset {
+  display: grid;
+  gap: 16px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.fw-sheet .split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 440px;
+}
+.fw-sheet label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.fw-sheet select,
+.fw-sheet input:not([type="file"]):not([type="checkbox"]):not([type="range"]) {
+  padding: 10px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+}
+.fw-sheet .write-title {
+  border: 0 !important;
+  border-bottom: 1px solid var(--line) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 8px 0 14px !important;
+  font: 500 clamp(32px, 4vw, 50px)/1.12 var(--heading) !important;
+  letter-spacing: -0.035em;
+  color: var(--ink) !important;
+}
+.fw-sheet .write-title:focus {
+  outline: none;
+  border-bottom-color: var(--accent) !important;
+}
+.fw-sheet .rte-textarea {
+  min-height: clamp(280px, 46dvh, 520px);
+  padding: 18px 20px !important;
+}
+.fw-sheet .rte-preview-pane {
+  min-height: clamp(280px, 46dvh, 520px);
+  max-height: none;
+  padding: 18px 20px;
+}
+.fw-sheet .ntr-canvas,
+.fw-sheet .ntm-canvas {
+  max-height: 60dvh;
+  min-height: 300px;
+}
+.fw-sheet .nfmt-zone textarea,
+.fw-sheet .nfmt-col textarea {
+  min-height: 220px;
+}
+.fw-sheet .files {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fw-confirm-wrap {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.fw-confirm-card {
+  width: min(440px, 100%);
+  padding: 26px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 24px 60px #00000050;
+}
+
+@media (max-width: 680px) {
+  .fw-topbar-label,
+  .fw-sec-btn span {
+    display: none;
+  }
+  .fw-topbar {
+    padding: 10px 12px;
+  }
+  .fw-sheet {
+    padding: 18px 14px 100px;
+  }
+  .fw-sheet .split {
+    max-width: none;
+  }
+}
