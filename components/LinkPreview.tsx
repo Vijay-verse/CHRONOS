@@ -6,11 +6,14 @@ import {
   Globe,
   Image as ImageIcon,
   Music2,
+  PictureInPicture2,
   Play,
   Video,
   X,
 } from "lucide-react";
+import type { Entity } from "@/lib/model";
 import { parseLinkInstant, type LinkMeta } from "@/lib/link-preview";
+import { useFloatingPlayer } from "./FloatingPlayer";
 
 const previewCache = new Map<string, LinkMeta>();
 
@@ -26,14 +29,17 @@ export default function LinkPreview({
   compact = false,
   autoFetch = true,
   defaultPlay = false,
+  entry,
   onClear,
 }: {
   url: string;
   compact?: boolean;
   autoFetch?: boolean;
   defaultPlay?: boolean;
+  entry?: Entity;
   onClear?: () => void;
 }) {
+  const player = useFloatingPlayer();
   const instant = parseLinkInstant(url);
   const href = instant?.url || "";
   const [meta, setMeta] = useState<LinkMeta | null>(
@@ -137,6 +143,26 @@ export default function LinkPreview({
       {meta.directMedia === "video" && (
         <div className="lp-media-box">
           <video controls playsInline preload="metadata" src={meta.url} />
+          <div className="fp-media-bar" style={{ padding: "8px 12px" }}>
+            <button
+              type="button"
+              className="fp-pop-btn"
+              onClick={() =>
+                player.play({
+                  id: "url:" + meta.url,
+                  kind: "video",
+                  mode: "video",
+                  src: meta.url,
+                  title: entry?.title || meta.title || meta.domain,
+                  subtitle: meta.domain,
+                  externalUrl: meta.url,
+                  entry,
+                })
+              }
+            >
+              <PictureInPicture2 size={13} /> Float player
+            </button>
+          </div>
         </div>
       )}
 
@@ -144,6 +170,26 @@ export default function LinkPreview({
       {meta.directMedia === "audio" && (
         <div className="lp-audio-box">
           <audio controls preload="metadata" src={meta.url} />
+          <div className="fp-media-bar" style={{ paddingTop: 8 }}>
+            <button
+              type="button"
+              className="fp-pop-btn"
+              onClick={() =>
+                player.play({
+                  id: "url:" + meta.url,
+                  kind: "music",
+                  mode: "audio",
+                  src: meta.url,
+                  title: entry?.title || meta.title || meta.domain,
+                  subtitle: entry?.details.Artist || meta.domain,
+                  externalUrl: meta.url,
+                  entry,
+                })
+              }
+            >
+              <PictureInPicture2 size={13} /> Float player
+            </button>
+          </div>
         </div>
       )}
 
@@ -163,7 +209,20 @@ export default function LinkPreview({
             <button
               type="button"
               className="lp-music-trigger"
-              onClick={() => setPlaying(true)}
+              onClick={() => {
+                player.play({
+                  id: "embed:" + meta.embedUrl,
+                  kind: "music",
+                  mode: "iframe",
+                  src: meta.embedUrl!,
+                  title: entry?.title || meta.title || `${meta.provider} track`,
+                  subtitle: entry?.details.Artist || meta.description || meta.provider,
+                  poster: showImg ? meta.image : undefined,
+                  embedHeight: meta.embedHeight || 166,
+                  externalUrl: meta.url,
+                  entry,
+                });
+              }}
             >
               {showImg ? (
                 <img
@@ -207,7 +266,20 @@ export default function LinkPreview({
             <button
               type="button"
               className="lp-video-poster"
-              onClick={() => setPlaying(true)}
+              onClick={() =>
+                player.play({
+                  id: "embed:" + meta.embedUrl,
+                  kind: meta.kind === "music" ? "music" : "video",
+                  mode: "iframe",
+                  src: meta.embedUrl!,
+                  title: entry?.title || meta.title || `${meta.provider} video`,
+                  subtitle: meta.description || meta.provider,
+                  poster: showImg ? meta.image : undefined,
+                  embedHeight: meta.embedHeight || 220,
+                  externalUrl: meta.url,
+                  entry,
+                })
+              }
               aria-label={`Play ${meta.title || meta.provider}`}
             >
               {showImg ? (

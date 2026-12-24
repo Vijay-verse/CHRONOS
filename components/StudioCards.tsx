@@ -1,5 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -19,6 +19,7 @@ import {
   Video,
   Images,
   MapPin,
+  PictureInPicture2,
 } from "lucide-react";
 import type { Entity } from "@/lib/model";
 import {
@@ -39,10 +40,12 @@ import {
   safeParseTable,
   safeParseTree,
 } from "@/lib/note-types";
+import { parseLinkInstant } from "@/lib/link-preview";
 import Modal from "./Modal";
 import RichText from "./RichText";
 import LinkPreview from "./LinkPreview";
 import NoteTree from "./NoteTree";
+import { useFloatingPlayer } from "./FloatingPlayer";
 import { papers } from "./StudioEditor";
 export const symbols = {
   Note: StickyNote,
@@ -62,6 +65,7 @@ type Props = {
   disabled: boolean;
 };
 export function Tile({ entry: e, open, favorite, disabled }: Props) {
+  const player = useFloatingPlayer();
   const k = kind(e),
     d = e.details,
     pics = shots(e),
@@ -196,6 +200,52 @@ export function Tile({ entry: e, open, favorite, disabled }: Props) {
       >
         <Heart size={17} fill={loved(e) ? "currentColor" : "none"} />
       </button>
+      {(() => {
+        const hasUploadedMedia = !!d.Media;
+        const linkMeta = e.source ? parseLinkInstant(e.source) : null;
+        const canFloatLink =
+          !!linkMeta && (!!linkMeta.embedUrl || linkMeta.directMedia === "video" || linkMeta.directMedia === "audio");
+        if (!hasUploadedMedia && !canFloatLink) return null;
+        return (
+          <button
+            type="button"
+            className="tile-float-btn"
+            aria-label={`Play ${e.title} in floating player`}
+            title="Play in floating player"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              if (hasUploadedMedia) {
+                const isVid = d.MediaType === "Video";
+                player.play({
+                  id: "media:" + d.Media,
+                  kind: isVid ? "video" : "music",
+                  mode: isVid ? "video" : "audio",
+                  src: media(d.Media),
+                  title: e.title,
+                  subtitle: d.Artist || d.File || (isVid ? "Video" : "Music"),
+                  poster: src || undefined,
+                  entry: e,
+                });
+              } else if (linkMeta) {
+                player.play({
+                  id: "link:" + linkMeta.url,
+                  kind: linkMeta.kind === "music" ? "music" : "video",
+                  mode: linkMeta.directMedia === "video" ? "video" : linkMeta.directMedia === "audio" ? "audio" : "iframe",
+                  src: linkMeta.embedUrl || linkMeta.url,
+                  title: e.title,
+                  subtitle: d.Artist || linkMeta.provider || linkMeta.domain,
+                  poster: linkMeta.image || src || undefined,
+                  embedHeight: linkMeta.embedHeight || 210,
+                  externalUrl: linkMeta.url,
+                  entry: e,
+                });
+              }
+            }}
+          >
+            <Play size={14} fill="currentColor" />
+          </button>
+        );
+      })()}
     </article>
   );
 }
@@ -215,6 +265,8 @@ export function Reader({
   move?: (n: number) => void;
 }) {
   const [n, pick] = useState(0),
+    player = useFloatingPlayer(),
+    mediaRef = useRef<HTMLMediaElement | null>(null),
     pics = shots(e),
     d = e.details,
     k = kind(e),
@@ -388,21 +440,56 @@ export function Reader({
         {d.Media && (
           <>
             {d.MediaType === "Video" ? (
-              <video controls playsInline src={media(d.Media)} />
+              <video
+                ref={(el) => {
+                  mediaRef.current = el;
+                }}
+                controls
+                playsInline
+                src={media(d.Media)}
+              />
             ) : (
-              <audio controls src={media(d.Media)} />
+              <audio
+                ref={(el) => {
+                  mediaRef.current = el;
+                }}
+                controls
+                src={media(d.Media)}
+              />
             )}
-            <a
-              className="low"
-              href={media(d.Media)}
-              download={d.File || "media"}
-            >
-              <Download size={15} />
-              Download {d.MediaType === "Video" ? "video" : "music"}
-            </a>
+            <div className="fp-media-bar">
+              <button
+                type="button"
+                className="fp-pop-btn"
+                onClick={() => {
+                  mediaRef.current?.pause();
+                  const isVid = d.MediaType === "Video";
+                  player.play({
+                    id: "media:" + d.Media,
+                    kind: isVid ? "video" : "music",
+                    mode: isVid ? "video" : "audio",
+                    src: media(d.Media),
+                    title: e.title,
+                    subtitle: d.Artist || d.File || (isVid ? "Video" : "Music"),
+                    poster: pics[0] || undefined,
+                    entry: e,
+                  });
+                }}
+              >
+                <PictureInPicture2 size={14} /> Float player
+              </button>
+              <a
+                className="low"
+                href={media(d.Media)}
+                download={d.File || "media"}
+              >
+                <Download size={15} />
+                Download {d.MediaType === "Video" ? "video" : "music"}
+              </a>
+            </div>
           </>
         )}
-        {e.source && safe(e.source) && <LinkPreview url={e.source} />}
+        {e.source && safe(e.source) && <LinkPreview url={e.source} entry={e} />}
         {(() => {
           const inlineUrls = extractLinks(e.content, 3).filter(
             (u) => u !== e.source.trim(),

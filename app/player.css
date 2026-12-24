@@ -1,0 +1,201 @@
+/* Persistent draggable floating music & video mini-player */
+.fp-dock {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 60;
+  width: 344px;
+  max-width: calc(100vw - 24px);
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+  background: color-mix(in srgb, var(--surface) 88%, var(--base));
+  backdrop-filter: blur(20px);
+  box-shadow: 0 20px 52px #0000005c, 0 0 0 1px #ffffff0a inset;
+  overflow: hidden;
+  transition: width 0.2s ease, box-shadow 0.18s ease;
+}
+.fp-dock.is-wide {
+  width: 472px;
+}
+.fp-dock.is-min {
+  width: 280px;
+}
+.fp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px 9px 11px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--base) 55%, transparent);
+}
+.fp-dock.is-min .fp-head {
+  border-bottom: 0;
+}
+.fp-head:active {
+  cursor: grabbing;
+}
+.fp-drag {
+  color: var(--sub);
+  opacity: 0.7;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.fp-kind-ic {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--link);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.fp-title {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.18;
+}
+.fp-title strong {
+  font-size: 12.5px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-title small {
+  font-size: 10.5px;
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-btns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.fp-btns button {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--sub);
+  transition: background 0.14s, color 0.14s;
+}
+.fp-btns button:hover {
+  background: var(--tag);
+  color: var(--ink);
+}
+.fp-btns button.fp-close:hover {
+  background: #fb718524;
+  color: #fda4af;
+}
+.fp-body {
+  background: #0b0a11;
+}
+.fp-body.fp-hidden {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.fp-video {
+  width: 100%;
+  max-height: 260px;
+  display: block;
+  background: #000;
+}
+.fp-dock.is-wide .fp-video {
+  max-height: 330px;
+}
+.fp-iframe {
+  width: 100%;
+  border: 0;
+  display: block;
+  background: #0b0a11;
+}
+.fp-audio-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: color-mix(in srgb, var(--surface) 75%, var(--base));
+}
+.fp-cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  object-fit: cover;
+  flex: none;
+}
+.fp-audio {
+  width: 100%;
+  height: 36px;
+}
+
+/* Inline float action button in Reader & LinkPreview */
+.fp-pop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--link);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+.fp-pop-btn:hover {
+  background: var(--accent);
+  color: var(--on);
+  border-color: transparent;
+}
+.fp-media-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tile-float-btn {
+  position: absolute;
+  top: 15px;
+  right: 56px;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on);
+  box-shadow: 0 6px 18px #00000044;
+  transition: transform 0.15s;
+}
+.tile-float-btn:hover {
+  transform: scale(1.08);
+}
+
+@media (max-width: 600px) {
+  .fp-dock,
+  .fp-dock.is-wide {
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+  }
+  .fp-dock.is-min {
+    width: calc(100vw - 48px);
+  }
+}

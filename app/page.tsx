@@ -71,6 +71,7 @@ import { StudioEditor } from "@/components/StudioEditor";
 import Personalize from "@/components/Personalize";
 import StudioDashboard from "@/components/StudioDashboard";
 import NotificationsCenter from "@/components/NotificationsCenter";
+import { FloatingPlayerProvider } from "@/components/FloatingPlayer";
 import {
   type DueAlert,
   deliverBrowserNotification,
@@ -92,6 +93,7 @@ import "./dashboard.css";
 import "./editor.css";
 import "./notes.css";
 import "./notifications.css";
+import "./player.css";
 import "./reading.css";
 import BookReader, { Shelf } from "@/components/BookReader";
 import {
@@ -911,6 +913,7 @@ export default function Studio() {
     </button>
   );
   return (
+    <FloatingPlayerProvider onOpenEntry={read}>
     <div
       className={[
         "album studio",
@@ -1590,5 +1593,6 @@ export default function Studio() {
         </Modal>
       )}
     </div>
+    </FloatingPlayerProvider>
   );
 }
